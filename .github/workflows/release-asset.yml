@@ -1,0 +1,33 @@
+name: Attach addon ZIP to release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (for example v1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build WildCity ZIP
+        run: |
+          VERSION="${TAG#v}"
+          zip -r "WildCity-${VERSION}.zip" WildCity
+        env:
+          TAG: ${{ inputs.tag }}
+
+      - name: Upload ZIP to release
+        run: |
+          VERSION="${TAG#v}"
+          gh release upload "$TAG" "WildCity-${VERSION}.zip" --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
