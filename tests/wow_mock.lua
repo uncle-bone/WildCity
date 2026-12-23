@@ -1,0 +1,277 @@
+-- Minimal WoW client mock for WildCity tests (Lua 5.1, no game client needed).
+local M = {}
+
+local DEFAULT_CVARS = {
+    graphicsViewDistance = "7",
+    graphicsEnvironmentDetail = "6",
+    graphicsGroundClutter = "5",
+    graphicsParticleDensity = "4",
+    farclip = "9000",
+    nameplateShowFriendlyPlayers = "1",
+    graphicsShadowQuality = "3",
+    graphicsSpellDensity = "4",
+}
+
+local function newWidget(kind, env, name, parent, template)
+    local w = {
+        kind = kind,
+        name = name,
+        parent = parent,
+        template = template,
+        scripts = {},
+        registered = {},
+    }
+    function w:SetPoint() end
+    function w:SetWidth() end
+    function w:SetHeight() end
+    function w:SetSize() end
+    function w:SetJustifyH() end
+    function w:SetText(text) self.text = text end
+    function w:GetText() return self.text end
+    function w:GetName() return self.name end
+    function w:RegisterEvent(event) self.registered[event] = true end
+    function w:UnregisterEvent(event) self.registered[event] = nil end
+    function w:SetScript(event, fn) self.scripts[event] = fn end
+    function w:GetScript(event) return self.scripts[event] end
+    function w:Show()
+        self.shown = true
+        if self.scripts.OnShow then self.scripts.OnShow(self) end
+    end
+    function w:Hide() self.shown = false end
+    function w:CreateFontString(fsName, layer, fsTemplate)
+        local fs = newWidget("FontString", env, fsName, self, fsTemplate)
+        fs.text = ""
+        return fs
+    end
+    if kind == "CheckButton" or kind == "Button" then
+        function w:SetChecked(v) self.checked = v and true or false end
+        function w:GetChecked() return self.checked end
+        function w:Enable() self.disabled = false end
+        function w:Disable() self.disabled = true end
+        function w:Click(checked)
+            if self.disabled then return end
+            if self.kind == "CheckButton" then
+                if checked == nil then checked = not self.checked end
+                self.checked = checked and true or false
+            end
+            if self.scripts.OnClick then self.scripts.OnClick(self, "LeftButton", false) end
+        end
+    end
+    if kind == "Slider" then
+        function w:SetMinMaxValues(minValue, maxValue) self.minValue, self.maxValue = minValue, maxValue end
+        function w:SetValueStep(step) self.valueStep = step end
+        function w:SetObeyStepOnDrag() end
+        function w:SetValue(v)
+            self.value = v
+            if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, v, false) end
+        end
+        function w:GetValue() return self.value end
+        function w:SetUserValue(v)
+            self.value = v
+            if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, v, true) end
+        end
+        env[name .. "Low"] = newWidget("FontString", env, name .. "Low", self)
+        env[name .. "High"] = newWidget("FontString", env, name .. "High", self)
+        env[name .. "Text"] = newWidget("FontString", env, name .. "Text", self)
+    end
+    table.insert(env._mock.frames, w)
+    return w
+end
+
+function M.new(opts)
+    opts = opts or {}
+    local mock = {
+        prints = {},
+        frames = {},
+        timers = {},
+        timerDelays = {},
+        setCvars = {},
+        fps = opts.fps or 60,
+        inCombat = false,
+        locale = opts.locale or "enUS",
+        map = opts.map or 1429,
+        zone = opts.zone == nil and "Elwynn Forest" or opts.zone,
+        subzone = opts.subzone,
+        autoTimers = opts.autoTimers ~= false,
+        addons = opts.addons or { { name = "WildCity", title = "WildCity", loaded = true } },
+        openedCategory = nil,
+        categoryFrame = nil,
+        categoryId = nil,
+    }
+    if opts.map == nil and opts.zone == nil then mock.map = 1429; mock.zone = "Elwynn Forest" end
+    if opts.locationOutside == true then mock.map = 1429; mock.zone = "Elwynn Forest" end
+
+    local cvars = {}
+    for k, v in pairs(DEFAULT_CVARS) do cvars[k] = v end
+    if opts.cvars then for k, v in pairs(opts.cvars) do cvars[k] = v end end
+    mock.cvars = cvars
+
+    local env = setmetatable({}, { __index = _G })
+    env._G = env
+    env._mock = mock
+
+    env.print = function(...)
+        local parts = {}
+        for i = 1, select("#", ...) do parts[#parts + 1] = tostring(select(i, ...)) end
+        mock.prints[#mock.prints + 1] = table.concat(parts, " ")
+    end
+    env.GetLocale = function() return mock.locale end
+    env.strtrim = function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+    env.InCombatLockdown = function() return mock.inCombat end
+    env.GetCVar = function(name) return mock.cvars[name] end
+    env.SetCVar = function(name, value)
+        mock.cvars[name] = tostring(value)
+        mock.setCvars[#mock.setCvars + 1] = { name = name, value = tostring(value) }
+        return true
+    end
+    env.GetFPS = function() return mock.fps end
+    env.GetZoneText = function() return mock.zone end
+    env.GetSubZoneText = function() return mock.subzone end
+    env.C_Map = {
+        GetBestMapForUnit = function(unit)
+            if unit == "player" then return mock.map end
+            return nil
+        end,
+    }
+    env.C_Timer = {
+        After = function(delay, fn)
+            mock.timerDelays[#mock.timerDelays + 1] = delay
+            if mock.autoTimers then fn() else mock.timers[#mock.timers + 1] = fn end
+        end,
+    }
+    env.CreateFrame = function(kind, name, parent, template)
+        return newWidget(kind, env, name, parent, template)
+    end
+    env.SlashCmdList = {}
+    env.Settings = {
+        RegisterCanvasLayoutCategory = function(frame, name)
+            mock.categoryFrame = frame
+            mock.categoryId = (mock.categoryId or 0) + 1
+            local id = mock.categoryId
+            return {
+                GetID = function() return id end,
+                frame = frame,
+                name = name,
+            }
+        end,
+        RegisterAddOnCategory = function(category) mock.addonCategory = category end,
+        OpenToCategory = function(id) mock.openedCategory = id end,
+    }
+    env.C_AddOns = {
+        GetNumAddOns = function() return #mock.addons end,
+        GetAddOnInfo = function(index)
+            local a = mock.addons[index]
+            if a then return a.name, a.title or a.name end
+            return nil
+        end,
+        IsAddOnLoaded = function(indexOrName)
+            if type(indexOrName) == "number" then
+                local a = mock.addons[indexOrName]
+                return a ~= nil and a.loaded == true
+            end
+            for _, a in ipairs(mock.addons) do
+                if a.name == indexOrName then return a.loaded == true end
+            end
+            return false
+        end,
+        GetAddOnMetadata = function(name, field)
+            if field == "Version" then return opts.version or "1.1.0" end
+            return nil
+        end,
+    }
+
+    if opts.spy ~= false then
+        local spy = {
+            db = { profile = { Enabled = opts.spyEnabled ~= false } },
+            calls = {},
+        }
+        function spy:EnableSpy(enable, changeDisplay, hideMessage)
+            self.calls[#self.calls + 1] = {
+                enable = enable and true or false,
+                changeDisplay = changeDisplay,
+                hideMessage = hideMessage,
+            }
+            self.db.profile.Enabled = enable and true or false
+        end
+        env.Spy = spy
+        mock.spy = spy
+    else
+        env.Spy = nil
+        mock.spy = nil
+    end
+
+    env.WildCityDB = opts.wildCityDB
+    env.CityModeDB = opts.cityModeDB
+    env.ModoCiudadDB = opts.modoCiudadDB
+
+    function mock:Load(root)
+        root = root or "."
+        local ns = {}
+        self.ns = ns
+        local files = {
+            root .. "/WildCity/WildCity.lua",
+            root .. "/WildCity/Options.lua",
+        }
+        for _, path in ipairs(files) do
+            local chunk, err = loadfile(path)
+            assert(chunk, "compile " .. path .. ": " .. tostring(err))
+            setfenv(chunk, env)
+            chunk("WildCity", ns)
+        end
+        return ns
+    end
+
+    function mock:Fire(event, ...)
+        local args = { ... }
+        for _, w in ipairs(self.frames) do
+            if w.registered and w.registered[event] and w.scripts.OnEvent then
+                w.scripts.OnEvent(w, event, unpack(args))
+            end
+        end
+    end
+
+    function mock:FlushTimers()
+        while #self.timers > 0 do
+            local fn = table.remove(self.timers, 1)
+            fn()
+        end
+    end
+
+    function mock:Chat()
+        return table.concat(self.prints, "\n")
+    end
+
+    function mock:LastPrint()
+        return self.prints[#self.prints] or ""
+    end
+
+    function mock:FindCheckbox(label)
+        for _, w in ipairs(self.frames) do
+            if w.kind == "CheckButton" and w.labelText == label then return w end
+        end
+        return nil
+    end
+
+    function mock:FindButton(label)
+        for _, w in ipairs(self.frames) do
+            if w.kind == "Button" and w.labelText == label then return w end
+        end
+        return nil
+    end
+
+    function mock:FindSlider(prefix)
+        for _, w in ipairs(self.frames) do
+            if w.kind == "Slider" and w.name then
+                local title = env[w.name .. "Text"]
+                if title and type(title.text) == "string" and title.text:find(prefix, 1, true) == 1 then
+                    return w
+                end
+            end
+        end
+        return nil
+    end
+
+    return mock, env
+end
+
+return M

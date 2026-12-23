@@ -23,10 +23,21 @@ local function check(text, x, y, get, set)
     local label = _G[cb:GetName() .. "Text"] or cb.text or cb.Text
     if not label then label = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlight"); label:SetPoint("LEFT", cb, "RIGHT", 2, 1) end
     label:SetText(text)
+    cb.labelText = text
     cb:SetScript("OnClick", function(self) set(self:GetChecked() and true or false) end)
     cb.refresh = function() cb:SetChecked(get()) end
     table.insert(controls, cb)
     return cb
+end
+
+local function button(text, x, y, width, onClick)
+    local b = CreateFrame("Button", uid("Button"), panel, "UIPanelButtonTemplate")
+    b:SetPoint("TOPLEFT", x, y)
+    b:SetWidth(width)
+    b:SetText(text)
+    b:SetScript("OnClick", onClick)
+    b.labelText = text
+    return b
 end
 
 local function slider(text, x, y, min, max, step, cvar)
@@ -59,31 +70,75 @@ title:SetText("WildCity")
 local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
 sub:SetWidth(560); sub:SetJustifyH("LEFT")
-sub:SetText(L("In capital cities, lowers what weighs on WoW's main CPU core and restores your settings when you leave. Changes apply at once if you are in a capital.",
-    "En las capitales baja lo que carga el núcleo principal de WoW y al salir restaura tus ajustes. Los cambios se aplican al momento si estás en una capital."))
+sub:SetText(L("In capital cities, lowers what weighs on WoW's main CPU core and restores your settings when you leave. Changes apply at once if you are in a chosen zone or in low mode.",
+    "En las capitales baja lo que carga el núcleo principal de WoW y al salir restaura tus ajustes. Los cambios se aplican al momento si estás en una zona elegida o en modo bajo."))
 
 local db = ns.db
-check(L("Enabled", "Activado"), 16, -62, function() return db().enabled end, function(v) db().enabled = v; ns.update() end)
-check(L("Pause Spy in capitals", "Pausar Spy en las capitales"), 16, -88, function() return db().pauseSpy end, function(v) db().pauseSpy = v; ns.update(true) end)
-check(L("Chat messages", "Avisos en el chat"), 16, -114, function() return db().chat end, function(v) db().chat = v end)
+check(L("Enabled", "Activado"), 16, -68, function() return db().enabled end, function(v) db().enabled = v; ns.update() end)
+check(L("Pause Spy in capitals", "Pausar Spy en las capitales"), 16, -94, function() return db().pauseSpy end, function(v) db().pauseSpy = v; ns.update(true) end)
+check(L("Chat messages", "Avisos en el chat"), 16, -120, function() return db().chat end, function(v) db().chat = v end)
 
-header(L("City values", "Valores en ciudad"), -152)
-slider(L("View distance", "Distancia de visión"), 24, -184, 1, 10, 1, "graphicsViewDistance")
-slider(L("Environment detail", "Detalle de entorno"), 24, -232, 1, 10, 1, "graphicsEnvironmentDetail")
-slider(L("Ground clutter", "Vegetación"), 24, -280, 1, 10, 1, "graphicsGroundClutter")
-slider(L("Particle density", "Partículas"), 24, -328, 1, 5, 1, "graphicsParticleDensity")
-slider(L("Draw distance (farclip)", "Distancia de dibujado (farclip)"), 24, -376, 1000, 7000, 500, "farclip")
+header(L("City values", "Valores en ciudad"), -156)
+slider(L("View distance", "Distancia de visión"), 24, -186, 1, 10, 1, "graphicsViewDistance")
+slider(L("Environment detail", "Detalle de entorno"), 24, -230, 1, 10, 1, "graphicsEnvironmentDetail")
+slider(L("Ground clutter", "Vegetación"), 24, -274, 1, 10, 1, "graphicsGroundClutter")
+slider(L("Particle density", "Partículas"), 24, -318, 1, 5, 1, "graphicsParticleDensity")
+slider(L("Draw distance (farclip)", "Distancia de dibujado (farclip)"), 24, -362, 1000, 7000, 500, "farclip")
 
-header(L("Capitals", "Capitales"), -152, 320)
+header(L("Capitals", "Capitales"), -156, 320)
 for i, c in ipairs(ns.CAPITALS) do
-    check(c.name, 320, -170 - (i - 1) * 26, function() return db().capitals[c.id] end, function(v) db().capitals[c.id] = v; ns.update() end)
+    check(c.name, 320, -184 - (i - 1) * 26, function() return db().capitals[c.id] end, function(v) db().capitals[c.id] = v; ns.update() end)
 end
 
+header(L("Extra savings (optional)", "Ahorro extra (opcional)"), -402)
+for i, def in ipairs(ns.EXTRA_DEFS) do
+    check(def.label, 16, -426 - (i - 1) * 26, function() return db().extras[def.flag] end, function(v)
+        db().extras[def.flag] = v
+        ns.update(true)
+    end)
+end
+
+-- Extra zones: any busy place the player adds with the buttons or /wildcity add.
+header(L("Extra zones", "Zonas extra"), -360, 320)
+local refresh
+local zoneLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+zoneLabel:SetPoint("TOPLEFT", 320, -384)
+zoneLabel:SetWidth(256); zoneLabel:SetJustifyH("LEFT")
+button(L("Add current zone", "Añadir zona actual"), 320, -410, 122, function() ns.addCurrentZone(); refresh() end)
+button(L("Remove current zone", "Quitar zona actual"), 448, -410, 128, function() ns.removeCurrentZone(); refresh() end)
+local extraLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+extraLabel:SetPoint("TOPLEFT", 320, -440)
+extraLabel:SetWidth(256); extraLabel:SetJustifyH("LEFT")
+
 local status = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-status:SetPoint("TOPLEFT", 16, -430)
-local function refresh()
+status:SetPoint("TOPLEFT", 16, -516)
+status:SetWidth(560); status:SetJustifyH("LEFT")
+local hint = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+hint:SetPoint("TOPLEFT", 16, -540)
+hint:SetWidth(560); hint:SetJustifyH("LEFT")
+hint:SetText(L("Keybinds: Game Menu > Options > Key Bindings > WildCity. /wildcity low = low mode anywhere; /wildcity normal = normal graphics for now.",
+    "Teclas: Menú del juego > Opciones > Asignación de teclas > WildCity. /wildcity low = modo bajo en cualquier zona; /wildcity normal = gráficos normales por ahora."))
+
+refresh = function()
     for _, c in ipairs(controls) do c.refresh() end
-    status:SetText(ns.active and L("|cff66ff66Now in city mode.|r", "|cff66ff66Ahora en modo ciudad.|r") or L("Now using your normal settings.", "Ahora con tus ajustes normales."))
+    local d = db()
+    local cur = (GetZoneText and GetZoneText()) or L("unknown", "desconocida")
+    zoneLabel:SetText(L("Current zone: ", "Zona actual: ") .. cur)
+    local names = {}
+    for _, z in ipairs(d.extraZones) do
+        names[#names + 1] = tostring(z.name or (z.id and (L("Map ", "Mapa ") .. tostring(z.id))) or "?")
+    end
+    extraLabel:SetText(L("Added zones: ", "Zonas añadidas: ") .. (#names > 0 and table.concat(names, ", ") or L("none", "ninguna")))
+    local text = ns.statusText()
+    if ns.conflictAddon then
+        status:SetText("|cffff5555" .. text .. "|r")
+    elseif ns.preview then
+        status:SetText("|cffffff00" .. text .. "|r")
+    elseif ns.active then
+        status:SetText("|cff66ff66" .. text .. "|r")
+    else
+        status:SetText(text)
+    end
 end
 ns.panelRefresh = refresh
 panel:SetScript("OnShow", refresh)

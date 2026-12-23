@@ -1,0 +1,31 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lua 5.1
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
+
+      - name: Check Lua syntax
+        run: luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua tests/wow_mock.lua tests/run.lua
+
+      - name: Run tests
+        run: lua5.1 tests/run.lua
+
+      - name: Check package build
+        run: |
+          set -euo pipefail
+          rm -f /tmp/WildCity-check.zip
+          zip -r -X /tmp/WildCity-check.zip WildCity -x '*.DS_Store'
+          unzip -t /tmp/WildCity-check.zip
+          unzip -l /tmp/WildCity-check.zip
