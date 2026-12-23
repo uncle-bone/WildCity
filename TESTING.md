@@ -1,6 +1,6 @@
-# WildCity 1.1.0 test plan
+# WildCity 1.1.1 test plan
 
-WildCity 1.1.0 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results.
+WildCity 1.1.1 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results.
 
 ## Before you start
 
@@ -71,6 +71,14 @@ Run `/wildcity debug` after each step and keep the output for any failure. It pr
 - [ ] In a capital, run `/wildcity add`. It should refuse and tell you to use the Capitals list.
 - [ ] If any capital does not trigger by map, test whether the zone-name fallback works (for example after `/reload`). Include `/wildcity debug` output in your report.
 
+### ForeverVisuals compatibility
+
+- [ ] Install ForeverVisuals 0.1.7 beside WildCity. Set custom grass, weather and object-detail values in ForeverVisuals (for example the Balanced preset), then note them with `/fv get groundEffectDensity`, `/fv get weatherDensity` and `/fv get lodObjectCullSize`.
+- [ ] With ForeverVisuals **Protect Values off**, enter and leave a capital. Run the `/fv get` checks again. Your ForeverVisuals values must return after leaving, and the city must still lower the five WildCity values. ForeverVisuals may print that it took over values on entering and leaving; that is its message.
+- [ ] With ForeverVisuals **Protect Values on**, enter a capital. ForeverVisuals may print that it re-applied values and may keep its grass, weather and object-detail values in the city. Leave the capital: your ForeverVisuals values and your WildCity values must both be correct. If you want WildCity's ground clutter to apply in full inside cities, turn Protect Values off in ForeverVisuals.
+- [ ] With Protect Values on, change to a different ForeverVisuals preset inside a capital, then leave. Your newer ForeverVisuals values must stay.
+- [ ] Run `/wildcity debug` while ForeverVisuals is loaded. The line `foreverVisuals loaded=true protect=...` must appear.
+
 ### Settings search and options
 
 - [ ] Open Game Menu > Options > AddOns > WildCity. All checkboxes, sliders and buttons should show. Move each slider; the game values should change at once if you are in a chosen zone.
@@ -119,7 +127,7 @@ luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua tests/wow_mock.lua tests/r
 lua5.1 tests/run.lua
 ```
 
-The suite runs 23 tests against a fake game client. It covers enter/leave restore, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings and options controls.
+The suite runs 24 tests against a fake game client. It covers enter/leave restore, linked CVars rewritten by the graphics sliders, ForeverVisuals compatibility, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings and options controls.
 
 ## Known untested items
 
@@ -127,3 +135,4 @@ The suite runs 23 tests against a fake game client. It covers enter/leave restor
 - Whether Spy (Forever) accepts `EnableSpy(false, false, true)` in the installed version and whether pausing Spy is enough to raise FPS.
 - Whether each CVar name is present and takes effect at once on the installed client.
 - The FPS gain and the best default values.
+- Live ForeverVisuals 0.1.7 behavior with the new linked-value restore (Protect Values on and off, and value changes made inside a city).

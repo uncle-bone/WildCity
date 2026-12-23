@@ -48,6 +48,12 @@ local NORMAL = {
     nameplateShowFriendlyPlayers = "1",
     graphicsShadowQuality = "3",
     graphicsSpellDensity = "4",
+    groundEffectDensity = "128",
+    groundEffectDist = "200",
+    groundEffectFade = "180",
+    weatherDensity = "2",
+    lodObjectCullSize = "14",
+    lodObjectFadeScale = "150",
 }
 
 local function newAddon(opts)
@@ -133,6 +139,13 @@ test("entering and leaving Stormwind lowers values and restores them exactly", f
     eq(d.spyPaused, true, "spyPaused")
     eq(d.saved.graphicsViewDistance, "7", "saved view")
     eq(d.saved.farclip, "9000", "saved farclip")
+    eq(d.saved.groundEffectDensity, "128", "saved grass density")
+    eq(d.saved.weatherDensity, "2", "saved weather density")
+    eq(d.saved.lodObjectCullSize, "14", "saved object detail")
+    -- The mock engine rewrote the linked values when the preset sliders changed.
+    eq(mock.cvars.groundEffectDensity, "16", "engine lowered grass in city")
+    eq(mock.cvars.weatherDensity, "1", "engine lowered weather in city")
+    eq(mock.cvars.lodObjectCullSize, "19", "engine lowered object detail in city")
     contains(mock:Chat(), "capital: city graphics, Spy paused.", "enter message")
 
     go(mock, 1429, "Elwynn Forest")
@@ -646,7 +659,12 @@ test("CityMode or ModoCiudad loaded beside WildCity turns WildCity off and resto
         wildCityDB = {
             migrated = true,
             enabled = true,
-            saved = { graphicsViewDistance = "7", graphicsEnvironmentDetail = "6", graphicsGroundClutter = "5", graphicsParticleDensity = "4", farclip = "9000" },
+            saved = {
+                graphicsViewDistance = "7", graphicsEnvironmentDetail = "6", graphicsGroundClutter = "5",
+                graphicsParticleDensity = "4", farclip = "9000",
+                groundEffectDensity = "128", groundEffectDist = "200", groundEffectFade = "180",
+                weatherDensity = "2", lodObjectCullSize = "14", lodObjectFadeScale = "150",
+            },
             spyPaused = true,
         },
         cvars = { graphicsViewDistance = "3", graphicsEnvironmentDetail = "3", graphicsGroundClutter = "2", graphicsParticleDensity = "2", farclip = "3000" },
@@ -697,11 +715,13 @@ test("debug report prints version, state, zone, Spy, CVars and extras even with 
     run(mock, "debug")
     truthy(#mock.prints > before, "debug printed with chat off")
     local text = mock:Chat()
-    contains(text, "version=1.1.0", "debug version")
+    contains(text, "version=1.1.1", "debug version")
     contains(text, "enabled=true active=true lowMode=false preview=false conflict=none pending=false", "debug state")
     contains(text, 'zone="Stormwind City" map=1453 subzone="Trade District" trigger=capital fps=47', "debug zone")
     contains(text, "spy loaded=true enabled=false paused=true", "debug spy")
+    contains(text, "foreverVisuals loaded=false protect=false", "debug forever visuals state")
     contains(text, "graphicsViewDistance=3,saved=7", "debug cvar saved")
+    contains(text, "groundEffectDensity=16,saved=128", "debug linked cvar saved")
     contains(text, "farclip=3000,saved=9000", "debug farclip saved")
     contains(text, "extras: nameplates=false shadows=false spellEffects=false", "debug extras")
     contains(text, "extraZones: none", "debug extra zones")
@@ -759,6 +779,53 @@ test("options panel checkboxes, sliders and zone buttons update settings", funct
     assertAllNormal(mock)
 end)
 
+-- 14b. ForeverVisuals compatibility.
+test("ForeverVisuals compatibility: linked CVars survive a city and Protect Values keeps newer choices", function()
+    local addons = {
+        { name = "WildCity", title = "WildCity", loaded = true },
+        { name = "ForeverVisuals", title = "ForeverVisuals", loaded = true },
+    }
+    -- Protect Values off: WildCity restores the player's ForeverVisuals values after the city.
+    local mock, ns = newAddon({
+        addons = addons,
+        foreverVisualsDB = { reapply = false, values = { groundEffectDensity = 128 } },
+    })
+    go(mock, 1453, "Stormwind City")
+    eq(ns.db().saved.groundEffectDensity, "128", "saved ForeverVisuals grass")
+    eq(mock.cvars.groundEffectDensity, "16", "city lowered grass")
+    -- With Protect Values off, ForeverVisuals takes over the city values while inside.
+    mock.env.ForeverVisualsDB.values = {
+        groundEffectDensity = 16, groundEffectDist = 70, groundEffectFade = 60,
+        weatherDensity = 1, lodObjectCullSize = 19, lodObjectFadeScale = 90,
+    }
+    go(mock, 1429, "Elwynn Forest")
+    assertAllNormal(mock)
+    eq(ns.db().saved, nil, "saved cleared")
+
+    -- Protect Values on: a newer ForeverVisuals choice made inside the city is kept.
+    local mock2, ns2 = newAddon({
+        addons = addons,
+        foreverVisualsDB = { reapply = true, values = { groundEffectDensity = 128 } },
+    })
+    go(mock2, 1453, "Stormwind City")
+    eq(ns2.db().saved.groundEffectDensity, "128", "saved ForeverVisuals grass 2")
+    -- Player applies a ForeverVisuals preset inside the city.
+    mock2.cvars.groundEffectDensity = "256"
+    mock2.cvars.groundEffectDist = "500"
+    mock2.cvars.groundEffectFade = "370"
+    mock2.cvars.weatherDensity = "3"
+    mock2.cvars.lodObjectCullSize = "8"
+    mock2.cvars.lodObjectFadeScale = "200"
+    go(mock2, 1429, "Elwynn Forest")
+    assertCvars(mock2, {
+        groundEffectDensity = "256", groundEffectDist = "500", groundEffectFade = "370",
+        weatherDensity = "3", lodObjectCullSize = "8", lodObjectFadeScale = "200",
+        graphicsViewDistance = "7", farclip = "9000",
+    })
+    run(mock2, "debug")
+    contains(mock2:Chat(), "foreverVisuals loaded=true protect=true", "debug ForeverVisuals state")
+end)
+
 -- 15. Key binding declarations and package files.
 test("key binding labels and TOC entries are present", function()
     local mock, ns = newAddon()
@@ -768,7 +835,7 @@ test("key binding labels and TOC entries are present", function()
     local f = assert(io.open(root .. "/WildCity/WildCity.toc", "rb"))
     local toc = f:read("*a")
     f:close()
-    contains(toc, "## Version: 1.1.0", "TOC version")
+    contains(toc, "## Version: 1.1.1", "TOC version")
     contains(toc, "WildCity.lua", "TOC WildCity.lua")
     contains(toc, "Options.lua", "TOC Options.lua")
     contains(toc, "Bindings.xml", "TOC Bindings.xml")
@@ -779,7 +846,7 @@ test("key binding labels and TOC entries are present", function()
     contains(bindings, 'SlashCmdList["WILDCITY"]("normal")', "normal binding")
     eq(mock.env.SLASH_WILDCITY1, "/wildcity", "slash /wildcity")
     eq(mock.env.SLASH_WILDCITY2, "/wc", "slash /wc")
-    eq(ns.version(), "1.1.0", "version metadata")
+    eq(ns.version(), "1.1.1", "version metadata")
 end)
 
 -- Run all tests.

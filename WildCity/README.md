@@ -1,8 +1,8 @@
 # WildCity
 
-> **[Download WildCity 1.1.0 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.1.0/WildCity-1.1.0.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.0))
+> **[Download WildCity 1.1.1 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.1.1/WildCity-1.1.1.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.1))
 
-**Latest stable release: WildCity 1.1.0 for World of Warcraft Forever (interface 16001, 16002).**
+**Latest stable release: WildCity 1.1.1 for World of Warcraft Forever (interface 16001, 16002).**
 The package contains one install folder, `WildCity`.
 
 WildCity is an edited copy of CityMode 1.0.0 by zeroge (diegodiaz1256, MIT). It raises FPS in capital cities.
@@ -18,7 +18,13 @@ In capitals the game is limited by its main CPU thread (lots of players and obje
 
 Nothing changes during combat: it waits until combat ends.
 
-## What's new in 1.1.0
+## What's new in 1.1.1
+
+- **ForeverVisuals compatibility:** the game's graphics sliders also rewrite hidden grass, weather and object-detail values (`groundEffectDensity`, `groundEffectDist`, `groundEffectFade`, `weatherDensity`, `lodObjectCullSize`, `lodObjectFadeScale`). WildCity now saves and restores these too, with a short delayed re-check, so a city visit no longer wipes or fights ForeverVisuals values.
+- If ForeverVisuals **Protect Values** is on and you choose a newer ForeverVisuals value inside a city, WildCity keeps that newer value when you leave.
+- `/wildcity debug` now shows the ForeverVisuals load and Protect Values state.
+
+## What was in 1.1.0
 
 - **Low mode anywhere**: `/wildcity low [on|off]` or the key binding applies the city preset in any zone and restores when turned off.
 - **Temporary normal graphics**: `/wildcity normal [on|off]` or the key binding shows your normal graphics for a screenshot or a look around. Press again to return.
@@ -74,6 +80,12 @@ Game Menu → Options → Key Bindings → **WildCity**:
 
 WildCity pauses Spy only if Spy is on when the low preset starts. It resumes Spy when the preset ends only if WildCity paused it and Spy is still off. If you turn Spy on or off by hand inside a city, WildCity stops controlling Spy and leaves it as you set it.
 
+## ForeverVisuals compatibility
+
+ForeverVisuals sets hidden grass, weather and object-detail values that the game's Ground Clutter, Particle Density, View Distance and Environment Detail sliders overwrite. WildCity saves those hidden values before lowering the sliders and puts them back when you leave (even if ForeverVisuals Protect Values is off and ForeverVisuals took over the city values while you were inside).
+
+If ForeverVisuals **Protect Values** is on, ForeverVisuals re-applies its grass, weather and object-detail values shortly after you enter a city. That may add a ForeverVisuals chat line and keeps those values at your ForeverVisuals choice while you are in the city. Turn Protect Values off in ForeverVisuals if you want WildCity's ground clutter and particle reduction to apply in full. Your ForeverVisuals values still come back when you leave.
+
 ## If the addon is turned off while logged out in a city
 
 WildCity restores your values when it runs. If you log out in a city, turn WildCity off at the character screen, and log in, no addon code runs to put the values back. Re-enable WildCity, log in and leave the city once, or set your graphics profile again. This is the only case where a restore can be missed.
@@ -84,8 +96,8 @@ Install the `WildCity` folder from the ZIP into `_forever_\Interface\AddOns`. Do
 
 If you used CityMode or ModoCiudad, remove the old addon folder before you install WildCity. If both are loaded, WildCity now turns itself off with a warning, but the old settings screen and both addons should not be used together.
 
-- [WildCity 1.1.0](https://github.com/uncle-bone/WildCity/releases/download/v1.1.0/WildCity-1.1.0.zip)
-- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.0)
+- [WildCity 1.1.1](https://github.com/uncle-bone/WildCity/releases/download/v1.1.1/WildCity-1.1.1.zip)
+- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.1)
 
 ## Tests
 
