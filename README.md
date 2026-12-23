@@ -1,38 +1,53 @@
 # WildCity
 
-> **[Download WildCity 1.0.0 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.0.0/WildCity-1.0.0.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.0.0))
+> **[Download WildCity 1.1.0 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.1.0/WildCity-1.1.0.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.0))
 
-**Latest stable release: WildCity 1.0.0 for World of Warcraft Forever (interface 16001).**
+**Latest stable release: WildCity 1.1.0 for World of Warcraft Forever (interface 16001, 16002).**
 The package contains one install folder, `WildCity`.
 
 WildCity is an edited copy of CityMode 1.0.0 by zeroge (diegodiaz1256, MIT).
-It lowers view distance, environment detail, ground clutter, particles and draw distance in capital cities, can pause Spy, and restores your own settings when you leave. It waits for combat to end before it changes anything.
+It lowers view distance, environment detail, ground clutter, particles and draw distance in capital cities, can pause Spy (the PvP addon that lists nearby enemy players), and restores your own settings when you leave. It waits for combat to end before it changes anything.
+
+Version 1.1.0 adds low mode anywhere, a temporary normal-graphics key, optional extra savings (friendly nameplates, shadows, spell effects), extra zones, a conflict guard for CityMode/ModoCiudad, a Spy handoff fix, `/wildcity debug`, automatic checks, and tag-driven releases.
 
 ## Downloads
 
 Install the `WildCity` folder from the ZIP into your `Interface/AddOns` folder. Do not install the ZIP file itself.
 
-- [WildCity 1.0.0](https://github.com/uncle-bone/WildCity/releases/download/v1.0.0/WildCity-1.0.0.zip)
+- [WildCity 1.1.0](https://github.com/uncle-bone/WildCity/releases/download/v1.1.0/WildCity-1.1.0.zip)
+- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.0)
 
-If you used CityMode or ModoCiudad, remove the old addon folder before you install WildCity. Do not run CityMode and WildCity together.
+If you used CityMode or ModoCiudad, remove the old addon folder before you install WildCity. If both are loaded, WildCity turns itself off with a warning.
 
-Open the settings with `/wildcity`, `/wc`, or Game Menu → Options → AddOns → **WildCity**.
+Open the settings with `/wildcity`, `/wc`, or Game Menu → Options → AddOns → **WildCity**. See [WildCity/README.md](WildCity/README.md) for the full settings, command and key binding list.
 
-## What's new in 1.0.0
+## What's new in 1.1.0
 
-- Renamed the addon from CityMode to WildCity: folder, `.toc`, options panel, saved settings and chat prefix.
-- New commands `/wildcity` and `/wc`. The old `/citymode` and `/cm` commands still work.
-- One-time copy of settings from CityMode (`CityModeDB`) and the old ModoCiudad addon (`ModoCiudadDB`) to `WildCityDB`.
-- Source files are now in the `WildCity` folder in this repository.
+- **Low mode anywhere**: `/wildcity low [on|off]` or a key binding applies the city preset in any zone.
+- **Temporary normal graphics**: `/wildcity normal [on|off]` or a key binding restores your graphics for a moment.
+- **Optional extra savings**: hide friendly nameplates, lower shadows, lower spell effects (off by default).
+- **Extra zones**: add or remove the current zone with `/wildcity add`, `/wildcity remove`, or the options buttons. A zone-name fallback handles missing or unknown map lookups.
+- **Conflict guard**: if CityMode or ModoCiudad is loaded too, WildCity turns off, restores saved values and prints a warning.
+- **Spy handoff**: if you change Spy by hand inside a city, WildCity stops controlling it.
+- **Debug report**: `/wildcity debug` prints version, state, zone, Spy state and CVars for bug reports.
+- Settings copied from CityMode/ModoCiudad are copied once; old saved data is kept for rollback.
+- GitHub Actions: checks on every push and pull request; releases build from a tag and read the version from `WildCity.toc`.
 
 ## Commands
 
 - `/wildcity` (`/wc`, `/citymode`, `/cm`) - open settings
-- `/wildcity toggle` · `on` · `off` - enable or disable
+- `/wildcity on` · `off` · `toggle` - automatic capital mode; `off` also clears low mode and preview
 - `/wildcity status` - current state
+- `/wildcity low [on|off]` - low mode in any zone (no argument = toggle)
+- `/wildcity normal [on|off]` - show normal graphics for now (no argument = toggle)
+- `/wildcity add` · `remove` - add or remove the current zone
+- `/wildcity debug` - print data for a bug report
+- `/wildcity help` - list commands
+
+Key bindings: Game Menu → Options → Key Bindings → **WildCity**.
 
 ## Notes
 
-- Lua 5.1 syntax checks passed for `WildCity.lua` and `Options.lua`.
-- Live in-game behavior was not tested.
-- CityMode is MIT licensed, Copyright (c) 2026 diegodiaz1256. See `WildCity/LICENSE`. The original baseline ZIP is saved on the `main` history before the rename.
+- Automated checks: 23 Lua 5.1 tests pass outside the game; package ZIP tests pass.
+- Live in-game behavior has **not** been tested yet. Use [TESTING.md](TESTING.md) for the manual checklist and benchmark method, and run `/wildcity debug` for bug reports.
+- CityMode is MIT licensed, Copyright (c) 2026 diegodiaz1256. See [WildCity/LICENSE](WildCity/LICENSE). The original baseline ZIP is saved on the `main` history before the rename.

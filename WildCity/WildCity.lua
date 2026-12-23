@@ -1,7 +1,7 @@
--- WildCity: in a capital, lower the settings that load WoW's main thread (view distance, environment
--- detail, ground clutter, particles, draw distance) and pause Spy; on leaving, put back exactly what
--- the player had. The player's values are kept in SavedVariables, so a /reload or logout inside a
--- city still restores them.
+-- WildCity: in a capital (or any zone you add, or in manual low mode), lower the settings that
+-- load WoW's main thread and pause Spy; on leaving, put back exactly what the player had. The
+-- player's values are kept in SavedVariables, so a /reload or logout inside a city still
+-- restores them.
 -- WildCity is an edited copy of CityMode 1.0.0 by zeroge / diegodiaz1256 (MIT).
 
 local ADDON, ns = ...
@@ -10,29 +10,53 @@ ns.L = function(en, sp) return es and sp or en end
 local L = ns.L
 local PREFIX = "|cff66ccffWildCity|r: "
 
--- WoW Forever uiMapIDs of the six capitals
+-- WoW Forever uiMapIDs of the six capitals. aliases let zone-name matching work if the map
+-- lookup returns nothing or an unknown ID.
+local function capital(id, en, sp, aliases)
+    return { id = id, name = L(en, sp), aliases = aliases }
+end
+
 ns.CAPITALS = {
-    { id = 1453, name = L("Stormwind", "Ventormenta") },
-    { id = 1455, name = L("Ironforge", "Forjaz") },
-    { id = 1457, name = L("Darnassus", "Darnassus") },
-    { id = 1454, name = L("Orgrimmar", "Orgrimmar") },
-    { id = 1456, name = L("Thunder Bluff", "Cima del Trueno") },
-    { id = 1458, name = L("Undercity", "Entrañas") },
+    capital(1453, "Stormwind", "Ventormenta", { "stormwind", "stormwind city", "ventormenta", "ciudad de ventormenta" }),
+    capital(1455, "Ironforge", "Forjaz", { "ironforge", "forjaz", "ciudad de forjaz" }),
+    capital(1457, "Darnassus", "Darnassus", { "darnassus" }),
+    capital(1454, "Orgrimmar", "Orgrimmar", { "orgrimmar" }),
+    capital(1456, "Thunder Bluff", "Cima del Trueno", { "thunder bluff", "cima del trueno" }),
+    capital(1458, "Undercity", "Entrañas", { "undercity", "entrañas", "ciudad de entrañas" }),
 }
 
--- CVars changed in city mode, in apply order: graphics presets rewrite their underlying CVars,
--- so the explicit farclip goes last.
+-- CVars changed in the presets, in apply order. farclip goes last: graphics presets rewrite
+-- their underlying CVars.
 ns.CVARS = { "graphicsViewDistance", "graphicsEnvironmentDetail", "graphicsGroundClutter", "graphicsParticleDensity", "farclip" }
+
+-- Optional extra CVars. Each is off by default and only changes in city/low mode.
+ns.EXTRA_DEFS = {
+    { flag = "nameplates", cvar = "nameplateShowFriendlyPlayers", label = L("Hide friendly nameplates", "Ocultar nombreplatos de aliados") },
+    { flag = "shadows", cvar = "graphicsShadowQuality", label = L("Lower shadows", "Bajar sombras") },
+    { flag = "spellEffects", cvar = "graphicsSpellDensity", label = L("Lower spell effects", "Bajar efectos de hechizos") },
+}
 
 local DEFAULTS = {
     enabled = true,
     pauseSpy = true,
     chat = true,
-    city = { graphicsViewDistance = 3, graphicsEnvironmentDetail = 3, graphicsGroundClutter = 2, graphicsParticleDensity = 2, farclip = 3000 },
+    lowMode = false,
+    city = {
+        graphicsViewDistance = 3,
+        graphicsEnvironmentDetail = 3,
+        graphicsGroundClutter = 2,
+        graphicsParticleDensity = 2,
+        farclip = 3000,
+        nameplateShowFriendlyPlayers = 0,
+        graphicsShadowQuality = 0,
+        graphicsSpellDensity = 0,
+    },
     capitals = { [1453] = true, [1455] = true, [1457] = true, [1454] = true, [1456] = true, [1458] = true },
+    extras = { nameplates = false, shadows = false, spellEffects = false },
+    extraZones = {},
 }
 
--- Copy settings that are missing in dest from src (one nested table level: city, capitals).
+-- Copy settings that are missing in dest from src (one nested table level: city, capitals, extras).
 local function mergeMissing(dest, src)
     if type(src) ~= "table" then return end
     for k, v in pairs(src) do
@@ -47,114 +71,591 @@ local function mergeMissing(dest, src)
     end
 end
 
+local function copyValues(src)
+    if type(src) ~= "table" then return nil end
+    local out = {}
+    for k, v in pairs(src) do out[k] = v end
+    return out
+end
+
 function ns.db()
     WildCityDB = WildCityDB or {}
     local d = WildCityDB
-    -- one-time carry over of settings from CityMode or the old ModoCiudad addon
-    if CityModeDB then
-        mergeMissing(d, CityModeDB)
-        CityModeDB = nil
-    end
-    if ModoCiudadDB then
-        if ModoCiudadDB.saved and not d.saved then d.saved = ModoCiudadDB.saved end
-        if ModoCiudadDB.spyPaused and not d.spyPaused then d.spyPaused = ModoCiudadDB.spyPaused end
-        ModoCiudadDB = nil
+    -- Copy settings once from CityMode or the old ModoCiudad addon. The old databases are kept
+    -- intact so a rollback works and a separate CityMode install keeps its settings.
+    if not d.migrated then
+        if type(CityModeDB) == "table" then mergeMissing(d, CityModeDB) end
+        if type(ModoCiudadDB) == "table" then
+            if ModoCiudadDB.saved and not d.saved then d.saved = copyValues(ModoCiudadDB.saved) end
+            if ModoCiudadDB.spyPaused and not d.spyPaused then d.spyPaused = ModoCiudadDB.spyPaused end
+        end
+        d.migrated = true
     end
     for k, v in pairs(DEFAULTS) do
         if d[k] == nil then
-            if type(v) == "table" then d[k] = {}; for kk, vv in pairs(v) do d[k][kk] = vv end else d[k] = v end
+            if type(v) == "table" then
+                d[k] = {}
+                for kk, vv in pairs(v) do d[k][kk] = vv end
+            else
+                d[k] = v
+            end
         elseif type(v) == "table" then
+            if type(d[k]) ~= "table" then d[k] = {} end
             for kk, vv in pairs(v) do if d[k][kk] == nil then d[k][kk] = vv end end
         end
     end
+    if type(d.saved) ~= "table" then d.saved = nil end
     return d
 end
 
 local function say(msg) if ns.db().chat then print(PREFIX .. msg) end end
 
-local function inCapital()
-    local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
-    return map and ns.db().capitals[map] or false
+-- Addon lookup: C_AddOns on new clients, old global functions otherwise.
+local function addonAPI()
+    if C_AddOns and C_AddOns.GetNumAddOns and C_AddOns.GetAddOnInfo and C_AddOns.IsAddOnLoaded then return C_AddOns end
+    if _G and _G.GetNumAddOns and _G.GetAddOnInfo and _G.IsAddOnLoaded then return _G end
+    return nil
 end
 
-local function spyLoaded() return Spy and Spy.EnableSpy and Spy.db and Spy.db.profile end
+function ns.version()
+    local api = addonAPI()
+    local get = api and api.GetAddOnMetadata
+    if not get then get = GetAddOnMetadata end
+    if get then
+        local ok, v = pcall(get, ADDON, "Version")
+        if ok and type(v) == "string" and v ~= "" then return v end
+    end
+    return "?"
+end
+
+local function oldAddonName(s)
+    if type(s) ~= "string" then return false end
+    s = string.lower(s):gsub("[^%w]", "")
+    return s == "citymode" or s == "modociudad"
+end
+
+local function findConflictAddon()
+    local api = addonAPI()
+    if not api then return nil end
+    local okNum, num = pcall(api.GetNumAddOns)
+    if not okNum or type(num) ~= "number" then return nil end
+    for i = 1, num do
+        local okInfo, name, title = pcall(api.GetAddOnInfo, i)
+        if okInfo and (oldAddonName(name) or oldAddonName(title)) then
+            local okLoad, loaded = pcall(api.IsAddOnLoaded, i)
+            if okLoad and loaded then return name or title end
+        end
+    end
+    return nil
+end
+
+local conflictAddon
+ns.conflictAddon = nil
+
+local function conflictText()
+    local name = conflictAddon or L("An old addon", "Un addon antiguo")
+    return L(name .. " is also loaded. WildCity is off. Remove the old addon and reload.",
+        name .. " también está cargado. WildCity está desactivado. Quita el addon antiguo y recarga.")
+end
+
+-- Map and zone helpers.
+local function currentZone()
+    local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    local zone = GetZoneText and GetZoneText() or nil
+    local subzone = GetSubZoneText and GetSubZoneText() or nil
+    return map, zone, subzone
+end
+
+local function capitalForZone(zone)
+    if type(zone) ~= "string" then return nil end
+    local lz = string.lower(zone)
+    for _, c in ipairs(ns.CAPITALS) do
+        if string.lower(c.name) == lz then return c end
+        for _, alias in ipairs(c.aliases or {}) do
+            if alias == lz then return c end
+        end
+    end
+    return nil
+end
+
+-- extraZones is a list of { id = mapID or nil, name = zone name or nil }.
+local function findExtraZone(d, map, zone)
+    local lz = type(zone) == "string" and string.lower(zone) or nil
+    for i, z in ipairs(d.extraZones) do
+        if (map ~= nil and z.id == map) or (lz and type(z.name) == "string" and string.lower(z.name) == lz) then
+            return i, z
+        end
+    end
+    return nil
+end
+
+-- Returns "capital", "extra" or nil, plus map, zone, subzone, for the current player location.
+local function detectZone()
+    local d = ns.db()
+    local map, zone, subzone = currentZone()
+    if map ~= nil and d.capitals[map] ~= nil then
+        if d.capitals[map] then return "capital", map, zone, subzone end
+        return nil, map, zone, subzone
+    end
+    if map ~= nil then
+        local _, z = findExtraZone(d, map, nil)
+        if z then return "extra", map, zone, subzone end
+    end
+    -- Fallback by zone name if the map lookup returned nothing or an unknown map ID.
+    local cap = capitalForZone(zone)
+    if cap then
+        if d.capitals[cap.id] then return "capital", map, zone, subzone end
+        return nil, map, zone, subzone
+    end
+    if zone then
+        local _, z = findExtraZone(d, nil, zone)
+        if z then return "extra", map, zone, subzone end
+    end
+    return nil, map, zone, subzone
+end
+
+ns.detectZone = detectZone
+
+-- Spy helpers. Spy's EnableSpy(value, changeDisplay, hideEnabledMessage) sets profile.Enabled
+-- and starts or stops its unit scanner. While WildCity owns the pause, any outside call to
+-- EnableSpy means the player (or another addon) took control of Spy, so WildCity lets go.
+local function spyLoaded()
+    return Spy and Spy.EnableSpy and Spy.db and Spy.db.profile ~= nil
+end
+
+local function spyEnabled()
+    return spyLoaded() and Spy.db.profile.Enabled == true
+end
+
+local spyHooked, spyOriginalEnable = false, nil
+
+local function hookSpy()
+    if spyHooked or not spyLoaded() then return end
+    spyHooked = true
+    spyOriginalEnable = Spy.EnableSpy
+    Spy.EnableSpy = function(self, enable, changeDisplay, hideEnabledMessage)
+        if not ns._spyInternal and ns.db().spyPaused then
+            ns.db().spyPaused = nil
+            if ns.panelRefresh then ns.panelRefresh() end
+        end
+        return spyOriginalEnable(self, enable, changeDisplay, hideEnabledMessage)
+    end
+end
+
+local function setSpy(enable)
+    if not spyLoaded() then return false end
+    hookSpy()
+    ns._spyInternal = true
+    local ok = pcall(function()
+        if spyHooked then
+            return spyOriginalEnable(Spy, enable, false, true)
+        end
+        return Spy:EnableSpy(enable, false, true)
+    end)
+    ns._spyInternal = false
+    return ok
+end
+
+local function resumeSpy()
+    local d = ns.db()
+    if not d.spyPaused then return end
+    -- Only resume Spy if WildCity paused it and it is still off. If the player turned Spy back
+    -- on inside the city, leave it on.
+    if spyLoaded() and not spyEnabled() then setSpy(true) end
+    d.spyPaused = nil
+end
+
+-- CVar preset handling.
+local function activeCvarList()
+    local d = ns.db()
+    local list, wanted = {}, {}
+    for i = 1, #ns.CVARS - 1 do
+        local cvar = ns.CVARS[i]
+        list[#list + 1] = cvar
+        wanted[cvar] = true
+    end
+    for _, def in ipairs(ns.EXTRA_DEFS) do
+        if d.extras[def.flag] then
+            list[#list + 1] = def.cvar
+            wanted[def.cvar] = true
+        end
+    end
+    local last = ns.CVARS[#ns.CVARS]
+    list[#list + 1] = last
+    wanted[last] = true
+    return list, wanted
+end
+
+local function allCvarOrder()
+    local list = {}
+    for i = 1, #ns.CVARS - 1 do list[#list + 1] = ns.CVARS[i] end
+    for _, def in ipairs(ns.EXTRA_DEFS) do list[#list + 1] = def.cvar end
+    list[#list + 1] = ns.CVARS[#ns.CVARS]
+    return list
+end
 
 local function apply()
     local d = ns.db()
-    if not d.saved then
-        d.saved = {}
-        for _, cvar in ipairs(ns.CVARS) do d.saved[cvar] = GetCVar(cvar) end
+    if type(d.saved) ~= "table" then d.saved = {} end
+    local list, wanted = activeCvarList()
+    -- Save each value the first time WildCity changes it.
+    for _, cvar in ipairs(list) do
+        if d.saved[cvar] == nil then
+            local current = GetCVar(cvar)
+            if current ~= nil then d.saved[cvar] = current end
+        end
     end
-    for _, cvar in ipairs(ns.CVARS) do SetCVar(cvar, tostring(d.city[cvar])) end
-    if d.pauseSpy and not d.spyPaused and spyLoaded() and Spy.db.profile.Enabled then
-        Spy:EnableSpy(false, false, true)
-        d.spyPaused = true
-    elseif not d.pauseSpy and d.spyPaused then
-        if spyLoaded() then Spy:EnableSpy(true, false, true) end
-        d.spyPaused = nil
+    -- If an optional setting was just turned off in city mode, put its value back now.
+    for cvar, old in pairs(d.saved) do
+        if not wanted[cvar] then
+            SetCVar(cvar, tostring(old))
+            d.saved[cvar] = nil
+        end
+    end
+    for _, cvar in ipairs(list) do
+        local target = d.city[cvar]
+        if d.saved[cvar] ~= nil and target ~= nil then
+            SetCVar(cvar, tostring(target))
+        end
+    end
+    if d.pauseSpy then
+        if d.spyPaused and spyEnabled() then d.spyPaused = nil end
+        if not d.spyPaused and spyEnabled() then
+            if setSpy(false) then d.spyPaused = true end
+        end
+    elseif d.spyPaused then
+        resumeSpy()
     end
 end
 
 local function restore()
     local d = ns.db()
-    if d.saved then
-        for _, cvar in ipairs(ns.CVARS) do
-            local v = d.saved[cvar]
-            if v then SetCVar(cvar, v) end
+    if type(d.saved) == "table" then
+        for _, cvar in ipairs(allCvarOrder()) do
+            local old = d.saved[cvar]
+            if old ~= nil then
+                SetCVar(cvar, tostring(old))
+                d.saved[cvar] = nil
+            end
         end
-        d.saved = nil
+        for cvar, old in pairs(d.saved) do
+            SetCVar(cvar, tostring(old))
+        end
     end
-    if d.spyPaused then
-        if spyLoaded() then Spy:EnableSpy(true, false, true) end
-        d.spyPaused = nil
-    end
+    d.saved = nil
+    if d.spyPaused then resumeSpy() end
 end
 
 ns.active = false
+ns.preview = false
 local pending = false
--- force: re-apply city values even if already in city mode (used by the options panel)
+
+function ns.statusText()
+    local d = ns.db()
+    if conflictAddon then return conflictText() end
+    if ns.preview then
+        return L("normal graphics on for now (temporary).", "gráficos normales activados por ahora (temporal).")
+    end
+    if pending and (d.lowMode or (d.enabled and detectZone() ~= nil)) then
+        return L("change waits for combat to end.", "el cambio espera a que termine el combate.")
+    end
+    if ns.active then
+        local parts = {}
+        if d.lowMode then
+            parts[#parts + 1] = L("low mode on: city graphics now.", "modo bajo activado: ahora gráficos de ciudad.")
+        else
+            parts[#parts + 1] = L("in a chosen zone: city graphics now.", "en una zona elegida: ahora gráficos de ciudad.")
+        end
+        if d.spyPaused then parts[#parts + 1] = L("Spy paused.", "Spy en pausa.") end
+        return table.concat(parts, " ")
+    end
+    return L("normal settings now.", "ahora con tus ajustes normales.")
+end
+
+-- force: re-apply the preset even if already active (used by the options panel).
 function ns.update(force)
     if InCombatLockdown() then pending = true; return end -- graphics/Spy changes wait for combat to end
     pending = false
     local d = ns.db()
-    local want = d.enabled and inCapital()
+    if conflictAddon then
+        if ns.active or d.saved or d.spyPaused then
+            restore()
+            ns.active = false
+            if ns.panelRefresh then ns.panelRefresh() end
+        end
+        return
+    end
+    local eligible = d.lowMode or (d.enabled and detectZone() ~= nil)
+    local changed = false
+    if ns.preview and not eligible then
+        ns.preview = false
+        changed = true
+    end
+    local want = eligible and not ns.preview
     if want and (force or not ns.active) then
         local was = ns.active
-        apply(); ns.active = true
-        if not was then say(L("capital: city graphics", "capital: gráficos de ciudad") .. (d.spyPaused and L(", Spy paused.", " y Spy en pausa.") or ".")) end
+        apply()
+        ns.active = true
+        changed = true
+        if not was then
+            local msg
+            if d.lowMode then
+                msg = L("low mode: city graphics", "modo bajo: gráficos de ciudad")
+            else
+                local kind = detectZone()
+                if kind == "extra" then
+                    msg = L("extra zone: city graphics", "zona extra: gráficos de ciudad")
+                else
+                    msg = L("capital: city graphics", "capital: gráficos de ciudad")
+                end
+            end
+            msg = msg .. (d.spyPaused and L(", Spy paused.", " y Spy en pausa.") or ".")
+            say(msg)
+        end
     elseif not want and (ns.active or d.saved or d.spyPaused) then
-        restore(); ns.active = false
-        say(L("left the capital: your usual settings.", "fuera de la capital: tus ajustes de siempre."))
+        restore()
+        ns.active = false
+        changed = true
+        if ns.preview then
+            say(L("normal graphics on for now. Press the key again to go back.",
+                "gráficos normales activados por ahora. Pulsa la tecla otra vez para volver."))
+        else
+            say(L("your usual settings restored.", "tus ajustes de siempre restaurados."))
+        end
     end
+    if changed and ns.panelRefresh then ns.panelRefresh() end
 end
 
+-- Print a conflict warning and restore any values WildCity saved before, so an old addon running
+-- beside WildCity cannot leave the player's own settings stranded.
+local function checkConflict()
+    conflictAddon = findConflictAddon()
+    ns.conflictAddon = conflictAddon
+    if conflictAddon then
+        local d = ns.db()
+        if d.saved or d.spyPaused then restore() end
+        ns.active = false
+        print(PREFIX .. conflictText())
+    end
+    if ns.panelRefresh then ns.panelRefresh() end
+    return conflictAddon
+end
+
+-- Extra zones: add or remove the current zone from the trigger list.
+local function capitalAt(map, zone)
+    if map ~= nil then
+        for _, c in ipairs(ns.CAPITALS) do
+            if c.id == map then return c end
+        end
+    end
+    return capitalForZone(zone)
+end
+
+function ns.addCurrentZone()
+    local d = ns.db()
+    local map, zone = currentZone()
+    if map == nil and not zone then
+        print(PREFIX .. L("no zone detected here.", "no se detecta ninguna zona aquí."))
+        return false
+    end
+    if capitalAt(map, zone) then
+        print(PREFIX .. L("this is a capital; use the Capitals list.", "esta es una capital; usa la lista de Capitales."))
+        return false
+    end
+    if findExtraZone(d, map, zone) then
+        print(PREFIX .. L("this zone is already in the extra list.", "esta zona ya está en la lista extra."))
+        return false
+    end
+    local entry = { id = map, name = zone or (L("Map ", "Mapa ") .. tostring(map)) }
+    table.insert(d.extraZones, entry)
+    print(PREFIX .. L("extra zone added: ", "zona extra añadida: ") .. entry.name)
+    if ns.panelRefresh then ns.panelRefresh() end
+    ns.update()
+    return true
+end
+
+function ns.removeCurrentZone()
+    local d = ns.db()
+    local map, zone = currentZone()
+    local idx, entry = findExtraZone(d, map, zone)
+    if not idx then
+        print(PREFIX .. L("this zone is not in the extra list.", "esta zona no está en la lista extra."))
+        return false
+    end
+    table.remove(d.extraZones, idx)
+    local label = entry.name or (map and (L("Map ", "Mapa ") .. tostring(map))) or L("zone", "zona")
+    print(PREFIX .. L("extra zone removed: ", "zona extra quitada: ") .. tostring(label))
+    if ns.panelRefresh then ns.panelRefresh() end
+    ns.update()
+    return true
+end
+
+-- Manual low mode anywhere (independent of the capital trigger).
+function ns.setLowMode(on)
+    if conflictAddon then print(PREFIX .. conflictText()); return end
+    local d = ns.db()
+    on = on and true or false
+    if d.lowMode == on then
+        print(PREFIX .. (on and L("low mode is already on.", "el modo bajo ya está activado.")
+            or L("low mode is already off.", "el modo bajo ya está desactivado.")))
+        return
+    end
+    d.lowMode = on
+    ns.preview = false
+    print(PREFIX .. (on and L("low mode on (any zone).", "modo bajo activado (cualquier zona).")
+        or L("low mode off.", "modo bajo desactivado.")))
+    if ns.panelRefresh then ns.panelRefresh() end
+    ns.update()
+end
+
+function ns.toggleLowMode()
+    if conflictAddon then print(PREFIX .. conflictText()); return end
+    ns.setLowMode(not ns.db().lowMode)
+end
+
+-- Temporary normal graphics: restores the player's values while preview is on, then puts the
+-- chosen low preset back when toggled off. It clears itself when the player leaves the zone.
+function ns.setPreview(on)
+    if conflictAddon then print(PREFIX .. conflictText()); return end
+    local d = ns.db()
+    on = on and true or false
+    if on and not ns.preview then
+        local eligible = d.lowMode or (d.enabled and detectZone() ~= nil)
+        if not eligible then
+            print(PREFIX .. L("WildCity is not lowering your graphics now.", "WildCity no está bajando tus gráficos ahora."))
+            return
+        end
+    end
+    if ns.preview == on then return end
+    ns.preview = on
+    if ns.panelRefresh then ns.panelRefresh() end
+    ns.update()
+end
+
+function ns.togglePreview()
+    if conflictAddon then print(PREFIX .. conflictText()); return end
+    ns.setPreview(not ns.preview)
+end
+
+-- One paste for bug reports: prints even when chat messages are off.
+function ns.debugReport()
+    local d = ns.db()
+    local kind, map, zone, subzone = detectZone()
+    local lines = {}
+    local function add(fmt, ...) lines[#lines + 1] = string.format(fmt, ...) end
+    local fps = "?"
+    if GetFPS then
+        local ok, v = pcall(GetFPS)
+        if ok then fps = tostring(v) end
+    end
+    add("version=%s enabled=%s active=%s lowMode=%s preview=%s conflict=%s pending=%s",
+        tostring(ns.version()), tostring(d.enabled == true), tostring(ns.active == true),
+        tostring(d.lowMode == true), tostring(ns.preview == true), tostring(conflictAddon or "none"), tostring(pending))
+    add("zone=%q map=%s subzone=%q trigger=%s fps=%s",
+        tostring(zone or ""), tostring(map or "nil"), tostring(subzone or ""), tostring(kind or "none"), fps)
+    add("spy loaded=%s enabled=%s paused=%s",
+        tostring(spyLoaded() == true), tostring(spyEnabled()), tostring(d.spyPaused == true))
+    local cvars = {}
+    for _, cvar in ipairs(allCvarOrder()) do
+        local current = GetCVar(cvar)
+        local saved = d.saved and d.saved[cvar]
+        cvars[#cvars + 1] = string.format("%s=%s,saved=%s", cvar, tostring(current or "nil"), tostring(saved or "-"))
+    end
+    add("cvars: %s", table.concat(cvars, "; "))
+    local extras = {}
+    for _, def in ipairs(ns.EXTRA_DEFS) do
+        extras[#extras + 1] = def.flag .. "=" .. tostring(d.extras[def.flag] == true)
+    end
+    add("extras: %s", table.concat(extras, " "))
+    local zones = {}
+    for _, z in ipairs(d.extraZones) do
+        zones[#zones + 1] = string.format("%s (map %s)", tostring(z.name or "?"), tostring(z.id or "?"))
+    end
+    add("extraZones: %s", #zones > 0 and table.concat(zones, ", ") or "none")
+    return lines
+end
+
+-- Events.
 local f = CreateFrame("Frame")
+f:RegisterEvent("PLAYER_LOGIN")
 f:RegisterEvent("PLAYER_ENTERING_WORLD")
 f:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 f:RegisterEvent("ZONE_CHANGED")
 f:RegisterEvent("PLAYER_REGEN_ENABLED")
 f:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGIN" then
+        checkConflict()
+        return
+    end
     if event == "PLAYER_REGEN_ENABLED" and not pending then return end
     -- map data can lag a moment after loading screens
     C_Timer.After(event == "PLAYER_ENTERING_WORLD" and 2 or 0.2, function() ns.update() end)
 end)
+
+-- Key binding labels (Bindings.xml sends the key to the slash handler below).
+BINDING_HEADER_WILDCITY = "WildCity"
+BINDING_NAME_WILDCITY_LOWMODE = L("WildCity: toggle low mode anywhere", "WildCity: activar o desactivar modo bajo en cualquier zona")
+BINDING_NAME_WILDCITY_NORMAL = L("WildCity: show normal graphics for a moment", "WildCity: mostrar gráficos normales un momento")
 
 SLASH_WILDCITY1 = "/wildcity"
 SLASH_WILDCITY2 = "/wc"
 -- old CityMode commands still work after the rename
 SLASH_WILDCITY3 = "/citymode"
 SLASH_WILDCITY4 = "/cm"
+
+local function printHelp()
+    local lines = {
+        L("/wildcity - open settings", "/wildcity - abrir ajustes"),
+        L("/wildcity on | off | toggle - automatic capital mode", "/wildcity on | off | toggle - modo automático en capitales"),
+        L("/wildcity status - current state", "/wildcity status - estado actual"),
+        L("/wildcity low [on|off] - low mode in any zone", "/wildcity low [on|off] - modo bajo en cualquier zona"),
+        L("/wildcity normal [on|off] - show normal graphics for now", "/wildcity normal [on|off] - mostrar gráficos normales por ahora"),
+        L("/wildcity add | remove - add or remove the current zone", "/wildcity add | remove - añadir o quitar la zona actual"),
+        L("/wildcity debug - print data for a bug report", "/wildcity debug - mostrar datos para un informe de error"),
+    }
+    for _, line in ipairs(lines) do print(PREFIX .. line) end
+end
+
+local function parseOnOff(value)
+    if value == "on" then return true end
+    if value == "off" then return false end
+    return nil
+end
+
 SlashCmdList.WILDCITY = function(msg)
     local d = ns.db()
     msg = strtrim(msg or ""):lower()
-    if msg == "toggle" or msg == "on" or msg == "off" then
-        if msg == "toggle" then d.enabled = not d.enabled else d.enabled = (msg == "on") end
+    local cmd, rest = msg:match("^(%S+)%s*(%S*)$")
+    if not cmd then
+        ns.openOptions()
+    elseif cmd == "toggle" or cmd == "on" or cmd == "off" then
+        if conflictAddon then print(PREFIX .. conflictText()); return end
+        ns.preview = false
+        if cmd == "toggle" then d.enabled = not d.enabled else d.enabled = (cmd == "on") end
+        if not d.enabled then d.lowMode = false end
         print(PREFIX .. (d.enabled and L("enabled.", "activado.") or L("disabled.", "desactivado.")))
         if ns.panelRefresh then ns.panelRefresh() end
         ns.update()
-    elseif msg == "status" or msg == "estado" then
-        print(PREFIX .. (d.enabled and L("enabled", "activado") or L("disabled", "desactivado")) .. ", " ..
-            (ns.active and L("city mode now.", "ahora en modo ciudad.") or L("normal settings now.", "ahora con tus ajustes normales.")))
+    elseif cmd == "status" or cmd == "estado" then
+        if conflictAddon then
+            print(PREFIX .. conflictText())
+        else
+            print(PREFIX .. (d.enabled and L("enabled", "activado") or L("disabled", "desactivado")) .. ", " .. ns.statusText())
+        end
+    elseif cmd == "low" or cmd == "bajo" then
+        local on = parseOnOff(rest)
+        if on == nil and rest ~= "" then printHelp() else ns.setLowMode(on == nil and not d.lowMode or on) end
+    elseif cmd == "normal" then
+        local on = parseOnOff(rest)
+        if on == nil and rest ~= "" then printHelp() else ns.setPreview(on == nil and not ns.preview or on) end
+    elseif cmd == "add" or cmd == "añadir" then
+        ns.addCurrentZone()
+    elseif cmd == "remove" or cmd == "quitar" then
+        ns.removeCurrentZone()
+    elseif cmd == "debug" then
+        for _, line in ipairs(ns.debugReport()) do print(PREFIX .. "debug: " .. line) end
+    elseif cmd == "help" or cmd == "ayuda" then
+        printHelp()
     else
         ns.openOptions()
     end

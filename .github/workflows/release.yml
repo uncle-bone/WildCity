@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref_name }}
+
+      - name: Install Lua 5.1
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
+
+      - name: Check Lua syntax
+        run: luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua tests/wow_mock.lua tests/run.lua
+
+      - name: Run tests
+        run: lua5.1 tests/run.lua
+
+      - name: Read version and verify tag
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^## Version:[[:space:]]*//p' WildCity/WildCity.toc | tr -d '\r' | head -n 1)"
+          if [ -z "$VERSION" ]; then
+            echo "No version found in WildCity/WildCity.toc" >&2
+            exit 1
+          fi
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "Tag $TAG does not match WildCity.toc version $VERSION" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Build ZIP
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -f "WildCity-${VERSION}.zip"
+          zip -r -X "WildCity-${VERSION}.zip" WildCity -x '*.DS_Store'
+          unzip -t "WildCity-${VERSION}.zip"
+          unzip -l "WildCity-${VERSION}.zip"
+
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          ASSET="WildCity-${VERSION}.zip"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" --title "WildCity ${VERSION}" --generate-notes
+          fi

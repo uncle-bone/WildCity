@@ -1,0 +1,129 @@
+# WildCity 1.1.0 test plan
+
+WildCity 1.1.0 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results.
+
+## Before you start
+
+1. Install the `WildCity` folder from the ZIP into `_forever_\Interface\AddOns`.
+2. Restart the game if this is a new addon folder.
+3. Turn on Spy (Forever) if you want to test Spy pausing.
+4. Note your normal values for view distance, environment detail, ground clutter, particle density and draw distance (farclip). Write them down, or run `/wildcity debug` before you enter a city.
+5. Open Game Menu > Options > Key Bindings > **WildCity** and bind the two actions for the key tests.
+
+Run `/wildcity debug` after each step and keep the output for any failure. It prints even when chat messages are off.
+
+## Functional checklist
+
+### Basic enter and leave
+
+- [ ] Stand outside a capital (for example Elwynn Forest). Run `/wildcity status`. It should say enabled and "normal settings now".
+- [ ] Enter Stormwind. You should see "capital: city graphics, Spy paused." (if Spy is on).
+- [ ] Run `/wildcity debug`. The five city CVars should show the city values, and each should show `saved=` with your normal value.
+- [ ] Leave Stormwind. Your five values should return to the exact numbers you wrote down. `/wildcity debug` should show `saved=-` for each CVar and `spy ... paused=false`.
+- [ ] Repeat enter/leave for each capital you use: Ironforge, Darnassus, Orgrimmar, Thunder Bluff, Undercity.
+- [ ] Turn one capital off in the WildCity settings, enter it, and confirm that nothing changes. Turn it back on while inside and confirm the values apply at once.
+
+### Reload and logout in a city
+
+- [ ] Enter Stormwind and confirm city mode is active. Run `/reload`. After the reload, city mode should still be active, and leaving Stormwind must restore your **normal** values, not the city values.
+- [ ] Enter Stormwind, log out, log in, and leave. Your normal values must return. If you can, also check that turning the addon off at the character screen and logging back in leaves the low values (see "Recovery" below).
+
+### Combat edge
+
+- [ ] Enter a capital while in combat, if you can (for example during a duel or another combat state). Nothing should change until combat ends. After combat, city mode should apply.
+- [ ] Leave a capital while in combat. Your low values should stay until combat ends, then restore.
+
+### Spy
+
+- [ ] With Spy off before you enter a capital, enter and leave. Spy must stay off and WildCity must not turn it on.
+- [ ] With Spy on before you enter, enter a capital. Spy should pause. Turn Spy back on inside the city. Leave the city. Spy must stay on and WildCity must not touch it.
+- [ ] With Spy paused by WildCity, turn Spy off by hand inside the city. Leave the city. Spy must stay off.
+- [ ] With Spy paused by WildCity, turn "Pause Spy in capitals" off in the WildCity settings while still inside. Spy should resume at once. Turn it back on: Spy should pause again.
+
+### Extra savings (optional)
+
+- [ ] In the WildCity settings, tick "Hide friendly nameplates". While in a capital, friendly player nameplates should hide; enemy nameplates should keep their normal setting.
+- [ ] Tick "Lower shadows" and "Lower spell effects". Check that shadows and spell effects get lighter in the city.
+- [ ] Untick one of these options while in a capital. Only that value should return to normal at once.
+- [ ] Leave the city. All normal values must return.
+
+### Low mode anywhere
+
+- [ ] Outside a capital, press the "toggle low mode anywhere" key (or run `/wildcity low`). The city values should apply, Spy should pause, and you should see "low mode on (any zone)." and "low mode: city graphics, Spy paused."
+- [ ] Enter and leave a capital while low mode is on. Settings must stay low.
+- [ ] Press the key again (or run `/wildcity low off`). Your exact normal values must return and Spy must resume.
+- [ ] Run `/wildcity low`, then `/reload`. Low mode should still be on after the reload. Run `/wildcity low off`: your normal values must return.
+
+### Temporary normal graphics
+
+- [ ] In a capital (or in low mode), press the "show normal graphics for a moment" key (or run `/wildcity normal`). Your normal values should return and Spy should resume. You should see "normal graphics on for now."
+- [ ] Press the key again. The low preset should return.
+- [ ] Turn preview on in a capital, then leave the city. Preview should clear by itself. Re-enter the city: low settings should apply without pressing the key again.
+- [ ] Outside a capital with low mode off, press the preview key. Nothing should change; the chat should say WildCity is not lowering your graphics now.
+
+### Extra zones
+
+- [ ] Go to a busy non-capital hub (for example Gadgetzan, Booty Bay or Goldshire) and run `/wildcity add`. The zone should be added and the low preset should apply at once. You should see "extra zone: city graphics".
+- [ ] Run `/wildcity add` again. It should say the zone is already in the list.
+- [ ] Leave the zone. Your normal values must return. Re-enter: the low preset should apply.
+- [ ] Run `/wildcity remove` inside that zone. The zone should leave the list and your normal values should return.
+- [ ] Add a zone with the "Add current zone" button in the settings and remove it with "Remove current zone".
+- [ ] In a capital, run `/wildcity add`. It should refuse and tell you to use the Capitals list.
+- [ ] If any capital does not trigger by map, test whether the zone-name fallback works (for example after `/reload`). Include `/wildcity debug` output in your report.
+
+### Settings search and options
+
+- [ ] Open Game Menu > Options > AddOns > WildCity. All checkboxes, sliders and buttons should show. Move each slider; the game values should change at once if you are in a chosen zone.
+- [ ] Change a slider outside a capital. The new value should apply the next time you enter.
+- [ ] Check that the status line at the bottom is green in city/low mode, yellow during preview, red on a conflict, and plain otherwise.
+
+### Conflict guard
+
+- [ ] Install CityMode or ModoCiudad beside WildCity and enable both. On login/reload, you should see: "CityMode is also loaded. WildCity is off. Remove the old addon and reload." City mode, low mode and preview keys should not change graphics. `/wildcity debug` should show `conflict=CityMode`.
+- [ ] Disable the old addon and reload. WildCity should work normally again.
+
+### Recovery (addon off while logged out in a city)
+
+- [ ] Log out in a capital while WildCity is active. At the character screen, turn WildCity off and log in. The lowered values stay, because no addon runs to restore them. Re-enable WildCity, log in, and leave the city once: your normal values must return. If you do not re-enable it, set your graphics profile manually.
+
+## Benchmark
+
+Use this to measure the gain in a crowded capital. Do it at the same spot, same time of day, same camera angle and same graphics profile, with no other addon changes.
+
+1. Go to a busy spot in Stormwind (for example the Trade District bank), stand still and do not move the camera.
+2. Run `/wildcity debug` and write down the `fps=` value. Wait 15 seconds, run it again, and take 5 samples.
+3. Run `/wildcity normal` (or turn low mode/preview on) to show normal graphics. Wait 15 seconds, then take 5 samples. Run `/wildcity normal` again to return.
+4. Optionally repeat with the three extra savings ticked.
+5. Average each set of 5 samples.
+
+Record:
+
+| Field | Value |
+|---|---|
+| Date and time | |
+| Client build and interface | |
+| Location and camera | |
+| Approximate players nearby | |
+| Graphics preset / resolution | |
+| CPU / GPU / RAM | |
+| Addons loaded (especially Spy) | |
+| Normal graphics average FPS | |
+| City preset average FPS | |
+| City + extra savings average FPS | |
+| Notes | |
+
+## Automated checks (run outside the game)
+
+```sh
+luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua tests/wow_mock.lua tests/run.lua
+lua5.1 tests/run.lua
+```
+
+The suite runs 23 tests against a fake game client. It covers enter/leave restore, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings and options controls.
+
+## Known untested items
+
+- Live WoW Forever API behavior: `C_AddOns` / `C_Map` / `GetZoneText` return values, `Settings` registration, and key binding names.
+- Whether Spy (Forever) accepts `EnableSpy(false, false, true)` in the installed version and whether pausing Spy is enough to raise FPS.
+- Whether each CVar name is present and takes effect at once on the installed client.
+- The FPS gain and the best default values.
