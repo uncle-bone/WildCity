@@ -1,8 +1,8 @@
 # WildCity
 
-> **[Download WildCity 1.1.2 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.1.2/WildCity-1.1.2.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.2))
+> **[Download WildCity 1.1.3 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.1.3/WildCity-1.1.3.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.3))
 
-**Latest stable release: WildCity 1.1.2 for World of Warcraft Forever (interface 16001, 16002).**
+**Latest stable release: WildCity 1.1.3 for World of Warcraft Forever (interface 16001, 16002).**
 The package contains one install folder, `WildCity`.
 
 WildCity is an edited copy of CityMode 1.0.0 by zeroge (diegodiaz1256, MIT). It raises FPS in capital cities.
@@ -18,9 +18,13 @@ In capitals the game is limited by its main CPU thread (lots of players and obje
 
 Nothing changes during combat: it waits until combat ends.
 
-## What's new in 1.1.2
+## What's new in 1.1.3
 
-- **Key binding load fix:** `Bindings.xml` is no longer listed in `WildCity.toc`. WoW loads this file automatically. Listing it made the game parse it as normal XML and load the header twice, which printed `Unrecognized XML` and `Binding header WILDCITY` warnings. The two WildCity key bindings still appear under Key Bindings > WildCity.
+- **Key binding header fix:** the `WILDCITY` header is now set on the first binding only. WoW registers the header from each binding that has `header=`. The second binding caused `Binding header WILDCITY was attempted to be loaded more than once`. Both WildCity key bindings still appear under Key Bindings > WildCity.
+
+## What was in 1.1.2
+
+- **Key binding load fix:** `Bindings.xml` is no longer listed in `WildCity.toc`. WoW loads this file automatically. Listing it made the game parse it as normal XML and print `Unrecognized XML` warnings.
 
 ## What was in 1.1.1
 
@@ -100,8 +104,8 @@ Install the `WildCity` folder from the ZIP into `_forever_\Interface\AddOns`. Do
 
 If you used CityMode or ModoCiudad, remove the old addon folder before you install WildCity. If both are loaded, WildCity now turns itself off with a warning, but the old settings screen and both addons should not be used together.
 
-- [WildCity 1.1.2](https://github.com/uncle-bone/WildCity/releases/download/v1.1.2/WildCity-1.1.2.zip)
-- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.2)
+- [WildCity 1.1.3](https://github.com/uncle-bone/WildCity/releases/download/v1.1.3/WildCity-1.1.3.zip)
+- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.3)
 
 ## Tests
 

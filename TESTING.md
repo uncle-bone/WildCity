@@ -1,6 +1,6 @@
-# WildCity 1.1.2 test plan
+# WildCity 1.1.3 test plan
 
-WildCity 1.1.2 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results.
+WildCity 1.1.3 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results.
 
 ## Before you start
 
@@ -127,7 +127,7 @@ luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua tests/wow_mock.lua tests/r
 lua5.1 tests/run.lua
 ```
 
-The suite runs 24 tests against a fake game client. It covers enter/leave restore, linked CVars rewritten by the graphics sliders, ForeverVisuals compatibility, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings (including that `Bindings.xml` is not listed in the TOC) and options controls.
+The suite runs 24 tests against a fake game client. It covers enter/leave restore, linked CVars rewritten by the graphics sliders, ForeverVisuals compatibility, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings (including that `Bindings.xml` is not listed in the TOC and the `WILDCITY` header is set on one binding only) and options controls.
 
 ## Known untested items
 
