@@ -1,27 +1,33 @@
 # WildCity
 
-> **[Download WildCity 1.1.0 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.1.0/WildCity-1.1.0.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.0))
+> **[Download WildCity 1.1.1 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.1.1/WildCity-1.1.1.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.1))
 
-**Latest stable release: WildCity 1.1.0 for World of Warcraft Forever (interface 16001, 16002).**
+**Latest stable release: WildCity 1.1.1 for World of Warcraft Forever (interface 16001, 16002).**
 The package contains one install folder, `WildCity`.
 
 WildCity is an edited copy of CityMode 1.0.0 by zeroge (diegodiaz1256, MIT).
 It lowers view distance, environment detail, ground clutter, particles and draw distance in capital cities, can pause Spy (the PvP addon that lists nearby enemy players), and restores your own settings when you leave. It waits for combat to end before it changes anything.
 
-Version 1.1.0 adds low mode anywhere, a temporary normal-graphics key, optional extra savings (friendly nameplates, shadows, spell effects), extra zones, a conflict guard for CityMode/ModoCiudad, a Spy handoff fix, `/wildcity debug`, automatic checks, and tag-driven releases.
+Version 1.1.1 adds compatibility with ForeverVisuals: WildCity now saves and restores the hidden grass, weather and object-detail values that the graphics sliders rewrite, and keeps newer ForeverVisuals values chosen inside a city. Version 1.1.0 added low mode anywhere, a temporary normal-graphics key, optional extra savings (friendly nameplates, shadows, spell effects), extra zones, a conflict guard for CityMode/ModoCiudad, a Spy handoff fix, `/wildcity debug`, automatic checks, and tag-driven releases.
 
 ## Downloads
 
 Install the `WildCity` folder from the ZIP into your `Interface/AddOns` folder. Do not install the ZIP file itself.
 
-- [WildCity 1.1.0](https://github.com/uncle-bone/WildCity/releases/download/v1.1.0/WildCity-1.1.0.zip)
-- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.0)
+- [WildCity 1.1.1](https://github.com/uncle-bone/WildCity/releases/download/v1.1.1/WildCity-1.1.1.zip)
+- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.1.1)
 
 If you used CityMode or ModoCiudad, remove the old addon folder before you install WildCity. If both are loaded, WildCity turns itself off with a warning.
 
 Open the settings with `/wildcity`, `/wc`, or Game Menu → Options → AddOns → **WildCity**. See [WildCity/README.md](WildCity/README.md) for the full settings, command and key binding list.
 
-## What's new in 1.1.0
+## What's new in 1.1.1
+
+- **ForeverVisuals compatibility:** WildCity now saves and restores hidden grass, weather and object-detail CVars (`groundEffectDensity`, `groundEffectDist`, `groundEffectFade`, `weatherDensity`, `lodObjectCullSize`, `lodObjectFadeScale`) that the graphics sliders rewrite. A short delayed re-check protects them from the engine and ForeverVisuals re-applying values.
+- If ForeverVisuals **Protect Values** is on and you choose a newer ForeverVisuals value inside a city, WildCity keeps it on leaving.
+- `/wildcity debug` now shows the ForeverVisuals load and Protect Values state.
+
+## What was in 1.1.0
 
 - **Low mode anywhere**: `/wildcity low [on|off]` or a key binding applies the city preset in any zone.
 - **Temporary normal graphics**: `/wildcity normal [on|off]` or a key binding restores your graphics for a moment.
@@ -48,6 +54,6 @@ Key bindings: Game Menu → Options → Key Bindings → **WildCity**.
 
 ## Notes
 
-- Automated checks: 23 Lua 5.1 tests pass outside the game; package ZIP tests pass.
+- Automated checks: 24 Lua 5.1 tests pass outside the game; package ZIP tests pass.
 - Live in-game behavior has **not** been tested yet. Use [TESTING.md](TESTING.md) for the manual checklist and benchmark method, and run `/wildcity debug` for bug reports.
 - CityMode is MIT licensed, Copyright (c) 2026 diegodiaz1256. See [WildCity/LICENSE](WildCity/LICENSE). The original baseline ZIP is saved on the `main` history before the rename.

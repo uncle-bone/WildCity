@@ -36,6 +36,15 @@ ns.EXTRA_DEFS = {
     { flag = "spellEffects", cvar = "graphicsSpellDensity", label = L("Lower spell effects", "Bajar efectos de hechizos") },
 }
 
+-- CVars that the game's graphics preset sliders rewrite as a side effect (Ground Clutter,
+-- Particle Density, View Distance, Environment Detail). WildCity saves and restores them too,
+-- so custom grass, weather and object settings (for example from ForeverVisuals) survive a
+-- city visit.
+local SIDE_EFFECT_CVARS = {
+    "groundEffectDensity", "groundEffectDist", "groundEffectFade",
+    "weatherDensity", "lodObjectCullSize", "lodObjectFadeScale",
+}
+
 local DEFAULTS = {
     enabled = true,
     pauseSpy = true,
@@ -115,6 +124,20 @@ local function addonAPI()
     if C_AddOns and C_AddOns.GetNumAddOns and C_AddOns.GetAddOnInfo and C_AddOns.IsAddOnLoaded then return C_AddOns end
     if _G and _G.GetNumAddOns and _G.GetAddOnInfo and _G.IsAddOnLoaded then return _G end
     return nil
+end
+
+local function isAddonLoaded(name)
+    local api = addonAPI()
+    if not api then return false end
+    local ok, loaded = pcall(api.IsAddOnLoaded, name)
+    return ok and loaded == true
+end
+
+-- ForeverVisuals "Protect Values" re-applies its stored grass, weather and object values after
+-- graphics changes. When it is on, a newer ForeverVisuals value chosen inside a city is kept.
+local function foreverVisualsProtectOn()
+    if not isAddonLoaded("ForeverVisuals") then return false end
+    return type(ForeverVisualsDB) == "table" and ForeverVisualsDB.reapply == true
 end
 
 function ns.version()
@@ -286,7 +309,7 @@ local function activeCvarList()
     return list, wanted
 end
 
-local function allCvarOrder()
+local function ownCvarOrder()
     local list = {}
     for i = 1, #ns.CVARS - 1 do list[#list + 1] = ns.CVARS[i] end
     for _, def in ipairs(ns.EXTRA_DEFS) do list[#list + 1] = def.cvar end
@@ -294,12 +317,31 @@ local function allCvarOrder()
     return list
 end
 
+local function allCvarOrder()
+    local list = ownCvarOrder()
+    for _, cvar in ipairs(SIDE_EFFECT_CVARS) do list[#list + 1] = cvar end
+    return list
+end
+
+-- Incremented on every apply/restore so a delayed restore check can tell that the state changed.
+local generation = 0
+
 local function apply()
+    generation = generation + 1
     local d = ns.db()
     if type(d.saved) ~= "table" then d.saved = {} end
     local list, wanted = activeCvarList()
     -- Save each value the first time WildCity changes it.
     for _, cvar in ipairs(list) do
+        if d.saved[cvar] == nil then
+            local current = GetCVar(cvar)
+            if current ~= nil then d.saved[cvar] = current end
+        end
+    end
+    -- Save linked values before any SetCVar, because the preset sliders rewrite them right away.
+    -- They stay in wanted, so the optional-setting cleanup below does not restore them mid-city.
+    for _, cvar in ipairs(SIDE_EFFECT_CVARS) do
+        wanted[cvar] = true
         if d.saved[cvar] == nil then
             local current = GetCVar(cvar)
             if current ~= nil then d.saved[cvar] = current end
@@ -329,14 +371,40 @@ local function apply()
 end
 
 local function restore()
+    generation = generation + 1
+    local gen = generation
     local d = ns.db()
+    local sideRestore = {}
     if type(d.saved) == "table" then
-        for _, cvar in ipairs(allCvarOrder()) do
+        -- Read linked values before restoring the presets: restoring a preset also makes the
+        -- engine rewrite them, and ForeverVisuals may have chosen a newer value in the city.
+        local protect = foreverVisualsProtectOn()
+        local sideValues = {}
+        for _, cvar in ipairs(SIDE_EFFECT_CVARS) do
+            local old = d.saved[cvar]
+            if old ~= nil then
+                local current = GetCVar(cvar)
+                if protect and current ~= nil and current ~= old then
+                    sideValues[cvar] = current
+                else
+                    sideValues[cvar] = old
+                end
+            end
+        end
+        for _, cvar in ipairs(ownCvarOrder()) do
             local old = d.saved[cvar]
             if old ~= nil then
                 SetCVar(cvar, tostring(old))
                 d.saved[cvar] = nil
             end
+        end
+        for _, cvar in ipairs(SIDE_EFFECT_CVARS) do
+            local value = sideValues[cvar]
+            if value ~= nil then
+                SetCVar(cvar, tostring(value))
+                sideRestore[cvar] = value
+            end
+            d.saved[cvar] = nil
         end
         for cvar, old in pairs(d.saved) do
             SetCVar(cvar, tostring(old))
@@ -344,6 +412,16 @@ local function restore()
     end
     d.saved = nil
     if d.spyPaused then resumeSpy() end
+    if next(sideRestore) and C_Timer and C_Timer.After then
+        -- The engine and ForeverVisuals can rewrite linked CVars shortly after a graphics change
+        -- (ForeverVisuals checks 0.5 s later). Set the restored values once more after that.
+        C_Timer.After(0.7, function()
+            if generation ~= gen then return end
+            for cvar, value in pairs(sideRestore) do
+                SetCVar(cvar, tostring(value))
+            end
+        end)
+    end
 end
 
 ns.active = false
@@ -555,6 +633,9 @@ function ns.debugReport()
         tostring(zone or ""), tostring(map or "nil"), tostring(subzone or ""), tostring(kind or "none"), fps)
     add("spy loaded=%s enabled=%s paused=%s",
         tostring(spyLoaded() == true), tostring(spyEnabled()), tostring(d.spyPaused == true))
+    local fvLoaded = isAddonLoaded("ForeverVisuals")
+    local fvProtect = fvLoaded and type(ForeverVisualsDB) == "table" and ForeverVisualsDB.reapply == true
+    add("foreverVisuals loaded=%s protect=%s", tostring(fvLoaded), tostring(fvProtect))
     local cvars = {}
     for _, cvar in ipairs(allCvarOrder()) do
         local current = GetCVar(cvar)

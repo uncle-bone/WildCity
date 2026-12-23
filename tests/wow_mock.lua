@@ -10,6 +10,13 @@ local DEFAULT_CVARS = {
     nameplateShowFriendlyPlayers = "1",
     graphicsShadowQuality = "3",
     graphicsSpellDensity = "4",
+    -- Hidden CVars rewritten by the game's preset sliders, as ForeverVisuals custom values.
+    groundEffectDensity = "128",
+    groundEffectDist = "200",
+    groundEffectFade = "180",
+    weatherDensity = "2",
+    lodObjectCullSize = "14",
+    lodObjectFadeScale = "150",
 }
 
 local function newWidget(kind, env, name, parent, template)
@@ -93,6 +100,7 @@ function M.new(opts)
         zone = opts.zone == nil and "Elwynn Forest" or opts.zone,
         subzone = opts.subzone,
         autoTimers = opts.autoTimers ~= false,
+        engineSideEffects = opts.engineSideEffects ~= false,
         addons = opts.addons or { { name = "WildCity", title = "WildCity", loaded = true } },
         openedCategory = nil,
         categoryFrame = nil,
@@ -122,6 +130,19 @@ function M.new(opts)
     env.SetCVar = function(name, value)
         mock.cvars[name] = tostring(value)
         mock.setCvars[#mock.setCvars + 1] = { name = name, value = tostring(value) }
+        -- Mimic the engine: the preset sliders rewrite linked grass/weather/object CVars.
+        if mock.engineSideEffects ~= false then
+            if name == "graphicsGroundClutter" then
+                mock.cvars.groundEffectDensity = "16"
+                mock.cvars.groundEffectDist = "70"
+                mock.cvars.groundEffectFade = "60"
+            elseif name == "graphicsParticleDensity" then
+                mock.cvars.weatherDensity = "1"
+            elseif name == "graphicsViewDistance" or name == "graphicsEnvironmentDetail" then
+                mock.cvars.lodObjectCullSize = "19"
+                mock.cvars.lodObjectFadeScale = "90"
+            end
+        end
         return true
     end
     env.GetFPS = function() return mock.fps end
@@ -175,7 +196,7 @@ function M.new(opts)
             return false
         end,
         GetAddOnMetadata = function(name, field)
-            if field == "Version" then return opts.version or "1.1.0" end
+            if field == "Version" then return opts.version or "1.1.1" end
             return nil
         end,
     }
@@ -203,6 +224,7 @@ function M.new(opts)
     env.WildCityDB = opts.wildCityDB
     env.CityModeDB = opts.cityModeDB
     env.ModoCiudadDB = opts.modoCiudadDB
+    env.ForeverVisualsDB = opts.foreverVisualsDB
 
     function mock:Load(root)
         root = root or "."
