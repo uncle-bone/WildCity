@@ -715,7 +715,7 @@ test("debug report prints version, state, zone, Spy, CVars and extras even with 
     run(mock, "debug")
     truthy(#mock.prints > before, "debug printed with chat off")
     local text = mock:Chat()
-    contains(text, "version=1.1.2", "debug version")
+    contains(text, "version=1.1.3", "debug version")
     contains(text, "enabled=true active=true lowMode=false preview=false conflict=none pending=false", "debug state")
     contains(text, 'zone="Stormwind City" map=1453 subzone="Trade District" trigger=capital fps=47', "debug zone")
     contains(text, "spy loaded=true enabled=false paused=true", "debug spy")
@@ -835,7 +835,7 @@ test("key binding labels, automatic Bindings.xml and TOC entries are present", f
     local f = assert(io.open(root .. "/WildCity/WildCity.toc", "rb"))
     local toc = f:read("*a")
     f:close()
-    contains(toc, "## Version: 1.1.2", "TOC version")
+    contains(toc, "## Version: 1.1.3", "TOC version")
     contains(toc, "WildCity.lua", "TOC WildCity.lua")
     contains(toc, "Options.lua", "TOC Options.lua")
     -- WoW loads Bindings.xml automatically. Listing it in the TOC loads it twice and prints XML warnings.
@@ -845,9 +845,12 @@ test("key binding labels, automatic Bindings.xml and TOC entries are present", f
     b:close()
     contains(bindings, 'SlashCmdList["WILDCITY"]("low")', "low binding")
     contains(bindings, 'SlashCmdList["WILDCITY"]("normal")', "normal binding")
+    -- Each Binding with header= registers the header. Only the first binding must set it.
+    local _, headerCount = bindings:gsub('header="WILDCITY"', "")
+    eq(headerCount, 1, "WILDCITY header declared once")
     eq(mock.env.SLASH_WILDCITY1, "/wildcity", "slash /wildcity")
     eq(mock.env.SLASH_WILDCITY2, "/wc", "slash /wc")
-    eq(ns.version(), "1.1.2", "version metadata")
+    eq(ns.version(), "1.1.3", "version metadata")
 end)
 
 -- Run all tests.
