@@ -1,6 +1,6 @@
-# WildCity 1.1.1 test plan
+# WildCity 1.1.2 test plan
 
-WildCity 1.1.1 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results.
+WildCity 1.1.2 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results.
 
 ## Before you start
 
@@ -8,7 +8,7 @@ WildCity 1.1.1 has automated Lua 5.1 tests for its logic. It has **not** been te
 2. Restart the game if this is a new addon folder.
 3. Turn on Spy (Forever) if you want to test Spy pausing.
 4. Note your normal values for view distance, environment detail, ground clutter, particle density and draw distance (farclip). Write them down, or run `/wildcity debug` before you enter a city.
-5. Open Game Menu > Options > Key Bindings > **WildCity** and bind the two actions for the key tests.
+5. Open Game Menu > Options > Key Bindings > **WildCity** and bind the two actions for the key tests. Check that no `LUA_WARNING` lines about `Bindings.xml`, `Unrecognized XML: Binding`, or `Binding header WILDCITY` appear in chat or the error log. The WildCity header must appear once.
 
 Run `/wildcity debug` after each step and keep the output for any failure. It prints even when chat messages are off.
 
@@ -127,7 +127,7 @@ luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua tests/wow_mock.lua tests/r
 lua5.1 tests/run.lua
 ```
 
-The suite runs 24 tests against a fake game client. It covers enter/leave restore, linked CVars rewritten by the graphics sliders, ForeverVisuals compatibility, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings and options controls.
+The suite runs 24 tests against a fake game client. It covers enter/leave restore, linked CVars rewritten by the graphics sliders, ForeverVisuals compatibility, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings (including that `Bindings.xml` is not listed in the TOC) and options controls.
 
 ## Known untested items
 

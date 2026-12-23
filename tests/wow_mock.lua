@@ -196,7 +196,7 @@ function M.new(opts)
             return false
         end,
         GetAddOnMetadata = function(name, field)
-            if field == "Version" then return opts.version or "1.1.1" end
+            if field == "Version" then return opts.version or "1.1.2" end
             return nil
         end,
     }
