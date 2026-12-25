@@ -1,10 +1,10 @@
--- WildCity Adaptive Graphics - interface, benchmark runner and wizard.
--- Interface taken from WoW Forever Adaptive Graphics 1.0.4 (used with permission) for WildCity.
--- CVars change only on user action (or on zone change when auto-switching is on, never in combat).
+-- WildFPS - interface, events, auto-switching, benchmark runner, wizard
+-- Original code. No network access, no writes at login, CVars change only on user action
+-- (or on zone change when the player has switched auto-switching on, never in combat).
 
 local ADDON_NAME, ns = ...
 local FT = ns.FT
-if not FT then return end
+if ns.dup then return end
 local UI = {}
 FT.UI = UI
 
@@ -12,14 +12,14 @@ local GOLD = "|cffe6b422"
 local WHITE = "|cffffffff"
 local GREY = "|cffa0a0a0"
 local GREEN = "|cff5fd35f"
+local RED = "|cffff5a4a"
 local ORANGE = "|cffffa040"
 local R = "|r"
 
-local sound = FT.Sound or function() end
-
-local function sitName(id)
-    local s = FT.SIT_BY_ID[id]
-    return s and s.name or tostring(id)
+local function sound(kind)
+    if not (PlaySound and SOUNDKIT) then return end
+    local id = SOUNDKIT[kind]
+    if id then pcall(PlaySound, id) end
 end
 
 local function fmt(v)
@@ -30,6 +30,161 @@ local function fmt(v)
         return string.format("%.2f", n)
     end
     return tostring(v)
+end
+
+-------------------------------------------------------------------------------
+-- State
+-------------------------------------------------------------------------------
+function FT.Regenerate()
+    local db = FT.db
+    FT.hw = FT.DetectHardware()
+    local refresh = tonumber(db.refresh) or FT.hw.refresh or 60
+    FT.refresh = refresh
+    local origQ = db.original and db.original.graphicsQuality
+    FT.profiles, FT.baseLevel, FT.cap = FT.GenerateProfiles(FT.hw, { refresh = refresh, originalQuality = origQ }, db)
+    if UI.Refresh then UI.Refresh() end
+end
+
+local function sitName(id)
+    local s = FT.SIT_BY_ID[id]
+    return s and s.name or tostring(id)
+end
+
+function FT.ApplySituation(id, reason)
+    local profile = FT.profiles and FT.profiles[id]
+    if not profile then return end
+    if FT.applying then
+        -- one apply at a time; remember a different request and run it afterwards
+        if FT.applyingId ~= id then FT.queuedApply = { id = id, reason = reason } end
+        return
+    end
+    if InCombatLockdown and InCombatLockdown() then
+        FT.pending = { id = id, reason = reason }
+        FT.Log("In combat: " .. sitName(id) .. " will be applied when combat ends.", reason == "manual" and "user" or "detail")
+        return
+    end
+    FT.applying = true
+    FT.applyingId = id
+    if FT.AdaptiveOnProfileApplied then FT.AdaptiveOnProfileApplied(id) end
+    FT.ApplyValues(profile.values, profile.name, function(res)
+        FT.applying = false
+        FT.applyingId = nil
+        if res.blocked then
+            FT.pending = { id = id, reason = reason }
+            FT.Log("In combat: " .. sitName(id) .. " queued until combat ends.", "detail")
+            return
+        end
+        local db = FT.db
+        local readback, adjusted = {}, {}
+        for k in pairs(profile.values) do readback[k] = FT.GetCVar(k) end
+        db.lastApply = { sit = id, level = profile.level, time = time and time() or 0, build = FT.BuildString(),
+            ver = FT.VERSION, readback = readback, adjusted = adjusted }
+        db.activeSituation = id
+        if FT.AdaptiveOnProfileApplied then FT.AdaptiveOnProfileApplied(id, nil, true) end
+        local adjustedNames, retriedNames = {}, {}
+        for k in pairs(profile.values) do if not res.adjusted[k] then db.adjusted[k] = nil end end
+        for k, a in pairs(res.adjusted) do
+            adjusted[k] = a.got
+            db.adjusted[k] = { req = a.req, got = a.got, build = FT.BuildString() }
+            adjustedNames[#adjustedNames + 1] = k .. " " .. a.req .. "->" .. a.got
+        end
+        for k in pairs(res.retried or {}) do if not res.adjusted[k] then retriedNames[#retriedNames + 1] = k end end
+        table.sort(adjustedNames); table.sort(retriedNames)
+        local msg = string.format("Applied %s%s%s (level %d/10, cap %d, target %d FPS).", GOLD, profile.name, R, profile.level, profile.cap, profile.target)
+        if #retriedNames > 0 then msg = msg .. " The client changed " .. #retriedNames .. " setting(s) after the preset; written again: " .. table.concat(retriedNames, ", ") .. "." end
+        if #adjustedNames > 0 then msg = msg .. " The client kept its own value for: " .. table.concat(adjustedNames, ", ") .. "." end
+        if #res.failed > 0 then msg = msg .. " Not accepted: " .. table.concat(res.failed, ", ") .. "." end
+        FT.Log(msg, reason == "manual" and "user" or "detail")
+        if reason == "auto" then
+            FT.FlushSummary(string.format("%s profile on (level %d)", profile.name, profile.level))
+        end
+        sound("IG_MAINMENU_OPTION_CHECKBOX_ON")
+        -- late check: the client sometimes finishes rewriting values a few seconds after a preset change
+        FT.After(6, function()
+            local d2 = FT.db
+            if d2.activeSituation ~= id or FT.applying or (FT.adapt and FT.adapt.busy) then return end
+            if InCombatLockdown and InCombatLockdown() then return end
+            local exp = FT.ExpectedValues(id)
+            if not exp then return end
+            local fixed = {}
+            for _, c in ipairs(FT.CVARS) do
+                local want = exp[c.key]
+                local live = FT.GetCVar(c.key)
+                if want ~= nil and live ~= nil and not FT.Same(live, want) then
+                    FT.SetCVar(c.key, want)
+                    fixed[#fixed + 1] = c.key
+                end
+            end
+            if #fixed > 0 then FT.Log("Late check: wrote " .. #fixed .. " setting(s) again that the client had changed after the apply: " .. table.concat(fixed, ", ") .. ".", "detail") end
+        end)
+        if UI.Refresh then UI.Refresh() end
+        if FT.queuedApply then
+            local q = FT.queuedApply
+            FT.queuedApply = nil
+            FT.ApplySituation(q.id, q.reason)
+        end
+    end)
+end
+
+function FT.WriteRaidSlot()
+    if InCombatLockdown and InCombatLockdown() then FT.Print("Not in combat, please.") return end
+    local p = FT.profiles and FT.profiles.raid
+    if not p then return end
+    local vals = FT.RaidSlotValues(p.values)
+    local n = 0
+    if vals.RAIDgraphicsQuality then FT.SetCVar("RAIDgraphicsQuality", vals.RAIDgraphicsQuality) end
+    FT.After(0.3, function()
+        for k, v in pairs(vals) do
+            if k ~= "RAIDgraphicsQuality" and FT.SetCVar(k, v) then n = n + 1 end
+        end
+        FT.Print("Wrote the Raid profile into the game's Raid and Battleground graphics slot (" .. n .. " settings). Enable that slot in Options > Graphics for the game to use it.")
+    end)
+end
+
+function FT.RestoreValues(values, label)
+    if type(values) ~= "table" then return end
+    local v = {}
+    for _, c in ipairs(FT.CVARS) do if values[c.key] ~= nil then v[c.key] = values[c.key] end end
+    FT.ApplyValues(v, label, function(res)
+        if res.blocked then FT.Print("Not in combat, please.") return end
+        FT.db.activeSituation = nil
+        FT.db.lastApply = nil
+        if FT.AdaptiveOnRestore then FT.AdaptiveOnRestore() end
+        FT.Print("Restored " .. label .. ".")
+        if UI.Refresh then UI.Refresh() end
+    end)
+end
+
+-------------------------------------------------------------------------------
+-- Auto-switching
+-------------------------------------------------------------------------------
+-- Zone events often arrive in pairs; coalesce them into one check.
+function FT.ScheduleCheck(delay)
+    if FT.checkQueued then return end
+    FT.checkQueued = true
+    FT.After(delay or 2, function()
+        FT.checkQueued = false
+        if FT.db then FT.CheckSituation() end
+    end)
+end
+
+function FT.CheckSituation()
+    FT.currentSituation = FT.DetectSituation()
+    local db = FT.db
+    if not db then return end
+    if FT.applying then FT.ScheduleCheck(3); return end
+    local needs = false
+    if db.autoSwitch and db.original and not FT.pending then
+        if FT.currentSituation ~= db.activeSituation then needs = true
+        elseif db.lastApply and db.lastApply.ver ~= FT.VERSION then needs = true end   -- the addon was updated: refresh the profile once
+    end
+    if needs then
+        FT.pendingAdaptSummary = FT.AdaptSummaryText and FT.AdaptSummaryText() or FT.pendingAdaptSummary
+        FT.ApplySituation(FT.currentSituation, "auto")
+    else
+        FT.FlushSummary()
+    end
+    if UI.Refresh then UI.Refresh() end
 end
 
 -------------------------------------------------------------------------------
@@ -253,14 +408,11 @@ end
 -------------------------------------------------------------------------------
 -- Main window
 -------------------------------------------------------------------------------
-local TABS = { "Overview", "Profiles", "Tune", "Compare", "Benchmark", "Restore", "Effective", "Log" }
+local TABS = { "Overview", "Profiles", "Tune", "Compare", "Benchmark", "Restore", "Effective", "Log", "Stutter" }
 
 function UI.Build()
     if UI.frame then return UI.frame end
-    -- The window can be opened while adaptive mode is off: make sure hardware and profiles exist.
-    if not FT.db then FT.InitDB() end
-    if not FT.profiles and FT.db then FT.Regenerate() end
-    local f = CreateFrame("Frame", "WildCityAdaptiveFrame", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "WFAdaptiveGraphicsMainFrame", UIParent, "BackdropTemplate")
     UI.frame = f
     f:SetSize(860, 580)
     f:SetPoint("CENTER")
@@ -273,7 +425,7 @@ function UI.Build()
     f:SetClampedToScreen(true)
     if f.SetBackdrop then f:SetBackdrop(BACKDROP) end
     f:Hide()
-    if UISpecialFrames then table.insert(UISpecialFrames, "WildCityAdaptiveFrame") end
+    if UISpecialFrames then table.insert(UISpecialFrames, "WFAdaptiveGraphicsMainFrame") end
 
     -- Title art: carved header, gold title, rune rules
     -- The carved emblem sits alone in the top centre; title and subtitle sit to its left and right,
@@ -287,12 +439,12 @@ function UI.Build()
     title:SetWidth(262)
     title:SetJustifyH("LEFT")
     if title.SetWordWrap then title:SetWordWrap(false) end
-    title:SetText(GOLD .. "WildCity Adaptive Graphics" .. R)
+    title:SetText(GOLD .. "WildFPS" .. R)
     local sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPRIGHT", f, "TOPRIGHT", -44, -20)
-    sub:SetWidth(240)
+    sub:SetWidth(330)
     sub:SetJustifyH("RIGHT")
-    sub:SetText(GREY .. "Situation-aware graphics for WoW Forever\nversion " .. FT.VERSION .. R)
+    sub:SetText(GREY .. "Graphics profiles and stutter detection for WoW Forever\nversion " .. FT.VERSION .. R)
     GoldRule(f, 24, -50, 812)
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
@@ -301,8 +453,8 @@ function UI.Build()
     UI.tabs, UI.pages = {}, {}
     for i, name in ipairs(TABS) do
         local t = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        t:SetSize(98, 24)
-        t:SetPoint("TOPLEFT", f, "TOPLEFT", 26 + (i - 1) * 102, -58)
+        t:SetSize(86, 24)
+        t:SetPoint("TOPLEFT", f, "TOPLEFT", 26 + (i - 1) * 87, -58)
         t:SetText(name)
         t:SetScript("OnClick", function() sound("IG_CHARACTER_INFO_TAB") UI.ShowPage(i) end)
         UI.tabs[i] = t
@@ -322,6 +474,7 @@ function UI.Build()
     UI.BuildRestore(UI.pages[6])
     UI.BuildEffective(UI.pages[7])
     UI.BuildLog(UI.pages[8])
+    UI.BuildStutter(UI.pages[9])
     UI.ShowPage(1)
     return f
 end
@@ -346,7 +499,7 @@ end
 function UI.Refresh()
     if not UI.frame or not UI.frame:IsShown() then return end
     local i = UI.current or 1
-    local fn = ({ UI.RefreshOverview, UI.RefreshProfiles, UI.RefreshTune, UI.RefreshCompare, UI.RefreshBenchmark, UI.RefreshRestore, UI.RefreshEffective, UI.RefreshLog })[i]
+    local fn = ({ UI.RefreshOverview, UI.RefreshProfiles, UI.RefreshTune, UI.RefreshCompare, UI.RefreshBenchmark, UI.RefreshRestore, UI.RefreshEffective, UI.RefreshLog, UI.RefreshStutter })[i]
     if fn then fn() end
 end
 
@@ -407,7 +560,7 @@ function FT.HardwareLines()
         add("Config.wtf backup", tostring(hw.lastBackup.time or "?") .. "  (SHA-256 " .. string.sub(tostring(hw.lastBackup.sha256 or "?"), 1, 12) .. "...)")
     end
     if not hw.scanTime then
-        lines[#lines + 1] = GREY .. "Tip: exact video memory, refresh rate, CPU and RAM need the optional PC scan file from the WoW Forever Adaptive Graphics Companion." .. R
+        lines[#lines + 1] = GREY .. "Tip: the optional companion scan adds exact VRAM, refresh rate, CPU, RAM and a PC health check." .. R
     else
         lines[#lines + 1] = GREY .. "Companion scan: " .. tostring(hw.scanTime) .. R
     end
@@ -420,21 +573,26 @@ function UI.BuildOverview(p)
     UI.hwText, UI.hwScroll, UI.hwContent = ScrollText(left, "GameFontHighlightSmall", 14, -40, 424, 414)
     local right = Panel(p, 482, 0, 330, 470)
     Text(right, "GameFontNormalLarge", 14, -12):SetText("Status")
-    UI.statusText, UI.statusScroll, UI.statusContent = ScrollText(right, "GameFontHighlightSmall", 14, -40, 284, 192)
-    UI.autoCheck = Check(right, "Auto-switch profile on zone change", 12, -240, function(on)
+    UI.statusText, UI.statusScroll, UI.statusContent = ScrollText(right, "GameFontHighlightSmall", 14, -40, 284, 176)
+    UI.autoCheck = Check(right, "Auto-switch profile on zone change", 12, -222, function(on)
         FT.db.autoSwitch = on
         FT.Log("Auto-switching " .. (on and "on. Profiles change on zone or instance change, never in combat." or "off."), "user")
         if on then FT.CheckSituation() end
     end)
-    UI.adaptCheck = Check(right, "Adaptive mode (fine-tune from live FPS)", 12, -268, function(on)
+    UI.adaptCheck = Check(right, "Adaptive mode (fine-tune from live FPS)", 12, -250, function(on)
         if FT.SetAdaptive then FT.SetAdaptive(on) end
     end)
-    Button(right, "Apply profile for this zone", 200, 26, 14, -304, function()
+    Button(right, "Apply profile for this zone", 200, 26, 14, -284, function()
         FT.ApplySituation(FT.DetectSituation(), "manual")
     end)
-    Button(right, "Run setup wizard", 200, 26, 14, -336, function() UI.ShowWizard() end)
-    Button(right, "Re-scan hardware", 200, 26, 14, -368, function() FT.Regenerate(); FT.Log("Hardware re-scanned and profiles regenerated (nothing applied).", "user") end)
-    UI.driftText = Text(right, "GameFontHighlightSmall", 14, -402, 300)
+    Button(right, "Run setup wizard", 200, 26, 14, -316, function() UI.ShowWizard() end)
+    Button(right, "Re-scan hardware", 200, 26, 14, -348, function() FT.Regenerate(); FT.Log("Hardware re-scanned and profiles regenerated (nothing applied).", "user") end)
+    UI.fpsCheck = Check(right, "Show FPS display on minimap", 12, -378, function(on)
+        FT.db.fpsMinimap = FT.db.fpsMinimap or {}
+        FT.db.fpsMinimap.hide = not on
+        UI.UpdateMinimapFps()
+    end)
+    UI.driftText = Text(right, "GameFontHighlightSmall", 14, -408, 300)
 end
 
 function UI.RefreshOverview()
@@ -453,9 +611,10 @@ function UI.RefreshOverview()
     lines[#lines + 1] = GOLD .. "Originals captured:" .. R .. "  " .. (db.original and ("yes, " .. (date and date("%Y-%m-%d %H:%M", db.originalTime or 0) or "")) or "no")
     if FT.AdaptiveStatusLine then lines[#lines + 1] = FT.AdaptiveStatusLine() end
     UI.statusText:SetText(table.concat(lines, "\n"))
-    FitScroll(UI.statusText, UI.statusContent, 192)
+    FitScroll(UI.statusText, UI.statusContent, 176)
     UI.autoCheck:SetChecked(db.autoSwitch and true or false)
     if UI.adaptCheck then UI.adaptCheck:SetChecked(db.adaptive and true or false) end
+    if UI.fpsCheck then UI.fpsCheck:SetChecked(not (db.fpsMinimap and db.fpsMinimap.hide)) end
     local drift, buildChanged = FT.CheckDrift()
     if drift == nil then
         UI.driftText:SetText(GREY .. "Drift check: nothing applied yet." .. R)
@@ -501,9 +660,7 @@ function UI.RefreshProfiles()
         if sit.id == "screenshot" then
             row.meta:SetText(string.format("Level %d/10  -  cap %d FPS  -  no FPS target%s", pr.level, pr.cap, custom))
         else
-            local target = (FT.AdaptTarget and FT.AdaptTarget(sit.id)) or pr.target
-            local auto = target < pr.target and ("  (auto target " .. target .. " FPS)") or ""
-            row.meta:SetText(string.format("Level %d/10  -  cap %d  -  target %d FPS%s%s", pr.level, pr.cap, pr.target, auto, custom))
+            row.meta:SetText(string.format("Level %d/10  -  cap %d  -  target %d FPS%s", pr.level, pr.cap, pr.target, custom))
         end
         row.desc:SetText(sit.desc)
         if sit.id == "screenshot" then row.down:Disable(); row.up:Disable() else row.down:Enable(); row.up:Enable() end
@@ -610,10 +767,7 @@ function UI.RefreshCompare()
         if r.drift then drift = drift + 1 end
     end
     local st = FT.adapt
-    local stepNote = ""
-    if active and st and st.sit == id and (st.depth or 0) > 0 and FT.profiles[id] then
-        stepNote = " Adaptive level " .. (FT.profiles[id].level - st.depth) .. "/10 (" .. st.depth .. " level(s) below the profile) is included in Expected (gold = differs from the profile)."
-    end
+    local stepNote = (active and st and st.sit == id and (st.depth or 0) > 0) and (" Adaptive step " .. st.depth .. "/" .. FT.ADAPT.maxDepth .. " is included in Expected (gold = differs from the profile).") or ""
     if active then
         UI.cmpSummary:SetText(drift == 0 and (GREEN .. "Live settings match what is expected for " .. sitName(id) .. "." .. R .. stepNote)
             or (ORANGE .. drift .. " setting(s) differ from what is expected for " .. sitName(id) .. " (orange)." .. R .. stepNote))
@@ -680,7 +834,7 @@ function UI.BuildRestore(p)
     local top = Panel(p, 0, 0, 812, 110)
     Text(top, "GameFontNormalLarge", 12, -10):SetText("Your original settings")
     UI.origText = Text(top, "GameFontHighlightSmall", 12, -36, 560)
-    Button(top, "Restore originals", 160, 26, 630, -40, function() StaticPopup_Show("WILDCITY_ADAPTIVE_RESTORE") end)
+    Button(top, "Restore originals", 160, 26, 630, -40, function() StaticPopup_Show("WFADAPTIVEGRAPHICS_RESTORE") end)
     Text(p, "GameFontNormalLarge", 0, -126):SetText("Snapshots")
     Button(p, "Take snapshot of current settings", 240, 26, 0, -150, function()
         FT.TakeSnapshot(); FT.Print("Snapshot saved."); UI.RefreshRestore() end)
@@ -701,7 +855,7 @@ function UI.RefreshRestore()
     if db.original then
         local n = 0
         for _ in pairs(db.original) do n = n + 1 end
-        UI.origText:SetText(string.format("Captured %s on build %s before WildCity Adaptive Graphics changed anything (%d settings).\nRestoring puts every managed setting back to these values.",
+        UI.origText:SetText(string.format("Captured %s on build %s before WildFPS changed anything (%d settings).\nRestoring puts every managed setting back to these values.",
             date and date("%Y-%m-%d %H:%M", db.originalTime or 0) or "?", tostring(db.originalBuild), n))
     else
         UI.origText:SetText("Not captured yet.")
@@ -842,7 +996,7 @@ end
 
 function UI.ShowWizard()
     if not UI.wizard then
-        local w = CreateFrame("Frame", "WildCityAdaptiveWizard", UIParent, "BackdropTemplate")
+        local w = CreateFrame("Frame", "WFAdaptiveGraphicsWizard", UIParent, "BackdropTemplate")
         UI.wizard = w
         w:SetSize(680, 560)
         w:SetPoint("CENTER")
@@ -855,7 +1009,7 @@ function UI.ShowWizard()
             w:SetBackdrop(WIZ_BACKDROP)
             if w.SetBackdropColor then w:SetBackdropColor(0.05, 0.04, 0.03, 1) end   -- fully opaque
         end
-        if UISpecialFrames then table.insert(UISpecialFrames, "WildCityAdaptiveWizard") end
+        if UISpecialFrames then table.insert(UISpecialFrames, "WFAdaptiveGraphicsWizard") end
         WizardTitle(w)
         -- The main window's contents are hidden while the wizard is open.
         w:SetScript("OnShow", function()
@@ -931,7 +1085,7 @@ function UI.WizardPage(n)
     w.next:SetText(n == 3 and "Finish" or "Next")
     if n == 1 then
         w.step:SetText("1. Your system")
-        w.body:SetText("WildCity Adaptive Graphics read this from the game" .. ((FT.hw and FT.hw.scanTime) and " and the companion scan" or "") .. ". " .. (FT.db.activeSituation and ("It applied the " .. sitName(FT.db.activeSituation) .. " profile automatically after saving your original settings (Restore tab puts them back).") or "Your original settings are saved; a profile is applied automatically when you enter the world.") .. "\n\n" .. table.concat(FT.HardwareLines(), "\n"))
+        w.body:SetText("WildFPS read this from the game" .. ((FT.hw and FT.hw.scanTime) and " and the companion scan" or "") .. ". " .. (FT.db.activeSituation and ("It applied the " .. sitName(FT.db.activeSituation) .. " profile automatically after saving your original settings (Restore tab puts them back).") or "Your original settings are saved; a profile is applied automatically when you enter the world.") .. "\n\n" .. table.concat(FT.HardwareLines(), "\n"))
         w.hzLabel:Show(); w.hz:Show(); w.hzHint:Show()
         w.hz:SetText(tostring(math.floor(FT.refresh or 60)))
     elseif n == 2 then
@@ -939,8 +1093,7 @@ function UI.WizardPage(n)
         local lines = { "Each profile pushes visuals as high as your hardware allows while holding a smooth frame rate. Heavier situations trade a little detail for steadier frames.\n" }
         for _, sit in ipairs(FT.SITUATIONS) do
             local pr = FT.profiles[sit.id]
-            local tgt = (FT.AdaptTarget and FT.AdaptTarget(sit.id)) or pr.target
-            lines[#lines + 1] = string.format("%s%s%s  -  level %d/10%s", GOLD, sit.name, R, pr.level, sit.id == "screenshot" and "" or ("  -  target " .. tgt .. " FPS" .. (tgt < pr.target and (" (auto; profile target " .. pr.target .. ")") or "")))
+            lines[#lines + 1] = string.format("%s%s%s  -  level %d/10%s", GOLD, sit.name, R, pr.level, sit.id == "screenshot" and "" or ("  -  target " .. pr.target .. " FPS"))
             lines[#lines + 1] = GREY .. "   " .. sit.desc .. R
         end
         w.body:SetText(table.concat(lines, "\n"))
@@ -957,11 +1110,85 @@ function UI.WizardPage(n)
 end
 
 -------------------------------------------------------------------------------
+-- Stutter tab (stutter detection and reports, merged from StutterAlert)
+-------------------------------------------------------------------------------
+function UI.BuildStutter(p)
+    local top = Panel(p, 0, 0, 812, 110)
+    Text(top, "GameFontNormalLarge", 12, -10):SetText("Stutter and performance report")
+    UI.stutterInfo = Text(top, "GameFontHighlightSmall", 12, -38, 470)
+    UI.stutterInfo:SetText(GREY .. "Stutter detection is built into WildFPS. The full report has tabs for overview, recent hitches, addons, game causes, sessions, incidents, costs and a share report." .. R)
+    Button(top, "Open full stutter report", 190, 26, 500, -14, function()
+        if ns.Overlay and ns.Overlay.ShowExport then ns.Overlay:ShowExport() end
+    end)
+    Button(top, "Stutter settings (menu)", 190, 26, 500, -44, function()
+        if ns.Overlay and ns.Overlay.OpenMenu then ns.Overlay:OpenMenu(UI.frame) end
+    end)
+    Button(top, "Clear stutter history", 190, 26, 500, -74, function()
+        if ns.Overlay and ns.Overlay.ClearHistory then ns.Overlay:ClearHistory() end
+        UI.RefreshStutter()
+    end)
+    local box = Panel(p, 0, -120, 812, 350)
+    UI.stutterText, UI.stutterScroll, UI.stutterContent = ScrollText(box, "GameFontHighlightSmall", 14, -12, 756, 326)
+end
+
+function UI.RefreshStutter()
+    if not UI.stutterText then return end
+    local DB = ns.DB
+    local lines = {}
+    if not (DB and DB.data) then
+        lines[#lines + 1] = GREY .. "Stutter detection is not ready yet." .. R
+        UI.stutterText:SetText(table.concat(lines, "\n"))
+        FitScroll(UI.stutterText, UI.stutterContent, 326)
+        return
+    end
+    local s = DB.settings or {}
+    local t = DB.data.totals or {}
+    local function add(k, v) lines[#lines + 1] = GOLD .. k .. ":" .. R .. "  " .. WHITE .. tostring(v) .. R end
+    add("Stutter monitoring", s.monitoring == false and "off (use /sa on to start)" or "on")
+    local secs = tonumber(t.monitoredSec) or 0
+    add("Time monitored", (ns.FormatDuration and ns.FormatDuration(secs)) or (math.floor(secs + 0.5) .. " s"))
+    add("Hitches recorded", tostring((t.all or 0)))
+    add("Caused by addons", tostring((t.addon or 0)))
+    add("Caused by the game", tostring((t.game or 0)))
+    lines[#lines + 1] = " "
+    lines[#lines + 1] = GOLD .. "Top stutter sources:" .. R
+    local top = (DB.GetTopSources and DB:GetTopSources(8)) or {}
+    if #top == 0 then
+        lines[#lines + 1] = GREY .. "  none recorded yet" .. R
+    else
+        for _, e in ipairs(top) do
+            local name = (ns.AddonTitle and ns.AddonTitle(e.name)) or e.name
+            lines[#lines + 1] = "  " .. WHITE .. tostring(name) .. R .. "   " .. tostring(e.hitches) .. " hitches, worst " .. tostring(math.floor((e.peakMs or 0) + 0.5)) .. " ms"
+        end
+    end
+    lines[#lines + 1] = " "
+    lines[#lines + 1] = GOLD .. "Recent hitches:" .. R
+    local recent = (DB.GetRecentHitches and DB:GetRecentHitches(8)) or {}
+    if #recent == 0 then
+        lines[#lines + 1] = GREY .. "  none recorded yet" .. R
+    else
+        for _, r in ipairs(recent) do
+            local who
+            if r.isAddon then
+                who = (r.culprit and ns.CulpritLabel and ns.CulpritLabel(r)) or (r.culprit and (ns.AddonTitle and ns.AddonTitle(r.culprit) or r.culprit)) or "Unknown"
+            else
+                local k = r.causeKey or "HEADLINE_ENGINE"
+                who = (ns.L and ns.L[k]) or k
+            end
+            local when = (date and date("%H:%M:%S", r.t or 0)) or tostring(r.t or "")
+            lines[#lines + 1] = "  " .. GREY .. tostring(when) .. R .. "   " .. tostring(math.floor((r.ms or 0) + 0.5)) .. " ms   " .. WHITE .. tostring(who) .. R
+        end
+    end
+    UI.stutterText:SetText(table.concat(lines, "\n"))
+    FitScroll(UI.stutterText, UI.stutterContent, 326)
+end
+
+-------------------------------------------------------------------------------
 -- Minimap button
 -------------------------------------------------------------------------------
 function UI.BuildMinimapButton()
     if UI.mini or not Minimap then return end
-    local b = CreateFrame("Button", "WildCityAdaptiveMinimapButton", Minimap)
+    local b = CreateFrame("Button", "WFAdaptiveGraphicsMinimapButton", Minimap)
     UI.mini = b
     b:SetSize(31, 31)
     b:SetFrameStrata("MEDIUM")
@@ -999,8 +1226,9 @@ function UI.BuildMinimapButton()
     b:SetScript("OnEnter", function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:AddLine("WildCity Adaptive Graphics")
+        GameTooltip:AddLine("WildFPS")
         GameTooltip:AddLine("Left-click: open   Right-click: setup wizard   Drag: move", 1, 1, 1)
+        GameTooltip:AddLine("The FPS display on the minimap can also be dragged.", 0.8, 0.8, 0.8)
         if FT.db.activeSituation then GameTooltip:AddLine("Active: " .. sitName(FT.db.activeSituation), 0.4, 1, 0.4) end
         if FT.AdaptiveStatusLine then
             for line in (FT.AdaptiveStatusLine():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "\n"):gmatch("([^\n]*)\n") do
@@ -1015,27 +1243,130 @@ function UI.BuildMinimapButton()
 end
 
 -------------------------------------------------------------------------------
+-- Movable FPS display on the minimap
+-------------------------------------------------------------------------------
+local FPS_UPDATE = 0.5
+
+local function placeMinimapFps()
+    local f = UI.fpsFrame
+    local p = FT.db and FT.db.fpsMinimap or {}
+    f:ClearAllPoints()
+    if p.point and p.relativePoint then
+        f:SetPoint(p.point, UIParent, p.relativePoint, p.x or 0, p.y or 0)
+    elseif Minimap then
+        f:SetPoint("TOP", Minimap, "TOP", 0, 6)
+    else
+        f:SetPoint("TOP", UIParent, "TOP", 0, -20)
+    end
+end
+
+local function refreshMinimapFps()
+    local f = UI.fpsFrame
+    local p = FT.db and FT.db.fpsMinimap
+    if not (f and p) then return end
+    local show = not p.hide and (not Minimap or Minimap:IsVisible())
+    if show ~= f:IsShown() then if show then f:Show() else f:Hide() end end
+    if show then
+        local fps = math.floor((GetFramerate and GetFramerate() or 0) + 0.5)
+        f.text:SetText(fps .. " FPS")
+    end
+end
+
+function UI.BuildMinimapFps()
+    if UI.fpsFrame or not UIParent then return end
+    local db = FT.db or {}
+    db.fpsMinimap = db.fpsMinimap or {}
+    local f = CreateFrame("Frame", "WildFPSMinimapFps", UIParent)
+    UI.fpsFrame = f
+    f:SetSize(64, 20)
+    f:SetFrameStrata("MEDIUM")
+    f:SetFrameLevel(20)
+    f:SetMovable(true)
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    local bg = f:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0, 0, 0, 0.55)
+    local border = f:CreateTexture(nil, "BORDER")
+    border:SetPoint("TOPLEFT")
+    border:SetPoint("BOTTOMRIGHT")
+    border:SetColorTexture(0.75, 0.6, 0.25, 0.8)
+    border:SetDrawLayer("BORDER", -1)
+    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.text:SetPoint("CENTER", 0, 0)
+    f.text:SetText("0 FPS")
+    f:SetScript("OnDragStart", function(self)
+        self:StartMoving()
+        self.wasDragging = true
+    end)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local left, bottom = self:GetLeft(), self:GetBottom()
+        local p = FT.db and FT.db.fpsMinimap
+        if p and left and bottom then
+            p.point, p.relativePoint, p.x, p.y = "BOTTOMLEFT", "BOTTOMLEFT", left, bottom
+        end
+    end)
+    f:SetScript("OnMouseUp", function(self, button)
+        if self.wasDragging then self.wasDragging = nil; return end
+        if button == "LeftButton" then UI.Toggle() end
+    end)
+    f:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("WildFPS FPS", 1, 0.82, 0.1)
+        local fps = math.floor((GetFramerate and GetFramerate() or 0) + 0.5)
+        GameTooltip:AddLine("Current: " .. fps .. " FPS", 1, 1, 1)
+        GameTooltip:AddLine("Drag to move. Left-click: open WildFPS.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    placeMinimapFps()
+    local acc = 0
+    local driver = CreateFrame("Frame")
+    UI.fpsDriver = driver
+    driver:SetScript("OnUpdate", function(_, elapsed)
+        acc = acc + (elapsed or 0)
+        if acc < FPS_UPDATE then return end
+        acc = 0
+        refreshMinimapFps()
+    end)
+end
+
+function UI.UpdateMinimapFps()
+    if not FT.db then return end
+    FT.db.fpsMinimap = FT.db.fpsMinimap or {}
+    if not UI.fpsFrame then UI.BuildMinimapFps() end
+    if not UI.fpsFrame then return end
+    placeMinimapFps()
+    refreshMinimapFps()
+    if UI.fpsDriver then UI.fpsDriver:Show() end
+end
+
+-------------------------------------------------------------------------------
 -- Popups, slash command, events
 -------------------------------------------------------------------------------
 if StaticPopupDialogs then
-    StaticPopupDialogs["WILDCITY_ADAPTIVE_RESTORE"] = {
-        text = "Restore the graphics settings you had before WildCity Adaptive Graphics changed anything?",
+    StaticPopupDialogs["WFADAPTIVEGRAPHICS_RESTORE"] = {
+        text = "Restore the graphics settings you had before WildFPS changed anything?",
         button1 = YES or "Yes", button2 = NO or "No",
-        OnAccept = function() FT.RestoreOriginalNow("your original settings") end,
+        OnAccept = function() FT.RestoreValues(FT.db.original, "your original settings") end,
         timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }
 end
 
-SLASH_WILDCITY_ADAPTIVE1 = "/adaptive"
-SLASH_WILDCITY_ADAPTIVE2 = "/adgfx"
-
-function FT.RunCommand(msg)
+SLASH_WFADAPTIVEGRAPHICS1 = "/adaptive"
+SLASH_WFADAPTIVEGRAPHICS2 = "/adgfx"
+SLASH_WFADAPTIVEGRAPHICS3 = "/wildfps"
+SLASH_WFADAPTIVEGRAPHICS4 = "/wf"
+SLASH_WFADAPTIVEGRAPHICS5 = "/wfps"
+SlashCmdList["WFADAPTIVEGRAPHICS"] = function(msg)
     msg = (msg or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
     local cmd, arg = msg:match("^(%S*)%s*(.-)$")
     if cmd == "" or cmd == "show" then UI.Toggle()
     elseif cmd == "wizard" then UI.ShowWizard()
     elseif cmd == "apply" then
-        if not FT.IsEnabled() then FT.Print("Adaptive graphics is off. Turn it on with /wildcity adaptive on.") return end
         local id = arg ~= "" and arg or FT.DetectSituation()
         if FT.SIT_BY_ID[id] then FT.ApplySituation(id, "manual") else FT.Print("Situations: world, city, dungeon, raid, pvp, screenshot") end
     elseif cmd == "auto" then
@@ -1054,27 +1385,63 @@ function FT.RunCommand(msg)
         if arg == "off" then FT.SetLogTabDisabledForChar(true); FT.logFrame = nil; FT.logTabState = "disabled"; FT.Log("Chat log tab off for this character (panel log only).", "user")
         else FT.RecreateLogTab() end
     elseif cmd == "bench" then FT.StartBenchmark(tonumber(arg) or 30)
-    elseif cmd == "restore" then
-        if StaticPopup_Show then StaticPopup_Show("WILDCITY_ADAPTIVE_RESTORE") else FT.RestoreOriginalNow("your original settings") end
+    elseif cmd == "restore" then StaticPopup_Show("WFADAPTIVEGRAPHICS_RESTORE")
     elseif cmd == "minimap" then
         FT.db.minimap.hide = not FT.db.minimap.hide
-        if not UI.mini then UI.BuildMinimapButton() end
         if UI.mini then if FT.db.minimap.hide then UI.mini:Hide() else UI.mini:Show() end end
+    elseif cmd == "fps" then
+        FT.db.fpsMinimap = FT.db.fpsMinimap or {}
+        FT.db.fpsMinimap.hide = not FT.db.fpsMinimap.hide
+        UI.UpdateMinimapFps()
+        FT.Print("FPS display on the minimap " .. (FT.db.fpsMinimap.hide and "off." or "on. Drag it to move it."))
+    elseif cmd == "report" or cmd == "stutter" then
+        if ns.Overlay and ns.Overlay.ShowExport then ns.Overlay:ShowExport() end
     else
-        FT.Print("/adaptive  |  /adaptive wizard  |  /adaptive apply [world|city|dungeon|raid|pvp|screenshot]  |  /adaptive auto [on|off]  |  /adaptive live [on|off|reset] (Adaptive mode)  |  /adaptive notices [off|summary|verbose]  |  /adaptive logtab [on|off]  |  /adaptive bench [seconds]  |  /adaptive restore  |  /adaptive minimap")
+        FT.Print("/wildfps  |  /wildfps wizard  |  /wildfps apply [world|city|dungeon|raid|pvp|screenshot]  |  /wildfps auto [on|off]  |  /wildfps live [on|off|reset] (Adaptive mode)  |  /wildfps notices [off|summary|verbose]  |  /wildfps logtab [on|off]  |  /wildfps bench [seconds]  |  /wildfps restore  |  /wildfps minimap  |  /wildfps fps  |  /wildfps report  |  /sa for stutter commands")
     end
 end
-SlashCmdList["WILDCITY_ADAPTIVE"] = FT.RunCommand
 
--- Login only. Zone changes arrive through WildCity's own event frame (ns.update -> adaptiveUpdate).
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("PLAYER_LOGIN")
-ev:SetScript("OnEvent", function(_, event, arg1)
+ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:SetScript("OnEvent", function(self, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         FT.InitDB()
     elseif event == "PLAYER_LOGIN" then
         if not FT.db then FT.InitDB() end
-        if FT.IsEnabled() then FT.Start() end
+        FT.CaptureOriginal()   -- read-only: records current values
+        FT.Regenerate()
+        UI.BuildMinimapButton()
+        UI.UpdateMinimapFps()
+        FT.After(5, function() FT.LogTabSessionCheck() end)
+        FT.After(8, function()
+            local drift, buildChanged = FT.CheckDrift()
+            if drift and (#drift > 0 or buildChanged) then
+                FT.Log(ORANGE .. "Drift: " .. #drift .. " setting(s) differ from the last applied profile" .. (buildChanged and " and the game build changed" or "") .. "." .. R .. " Nothing was changed. Open /adaptive > Compare to review or re-apply.", "summary")
+            end
+            if not FT.db.wizardDone then
+                FT.Log("Welcome! Your original settings were saved, your PC was scanned and profiles were built. The setup window shows what was done; everything can be changed or turned off there or with /adaptive.", "summary")
+                UI.ShowWizard()
+            end
+        end)
+    elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+        if FT.db then FT.ScheduleCheck(2) end
+        if FT.db and not FT.logTabChecked and not FT.logTabScheduled then
+            FT.logTabScheduled = true
+            FT.After(6, function() FT.logTabScheduled = false; FT.LogTabSessionCheck() end)
+        end
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if FT.logTabRetry and FT.db then FT.logTabRetry = false; FT.LogTabSessionCheck() end
+        if FT.pending then
+            local p = FT.pending
+            FT.pending = nil
+            if FT.adapt then FT.adapt.pendingDir = nil end   -- the full profile supersedes any queued fine-tune
+            FT.ApplySituation(p.id, p.reason)
+        elseif FT.AdaptiveOnCombatEnd then
+            FT.AdaptiveOnCombatEnd()
+        end
     end
 end)

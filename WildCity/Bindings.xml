@@ -1,8 +1,0 @@
-<Bindings>
-	<Binding name="WILDCITY_LOWMODE" header="WILDCITY">
-		SlashCmdList["WILDCITY"]("low")
-	</Binding>
-	<Binding name="WILDCITY_NORMAL">
-		SlashCmdList["WILDCITY"]("normal")
-	</Binding>
-</Bindings>

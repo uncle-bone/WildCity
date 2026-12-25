@@ -1,3 +1,3 @@
--- Written by the optional WoW Forever Adaptive Graphics Companion (hardware scan).
+-- Written by the optional WildFPS Companion (hardware scan).
 -- Empty until the companion runs; the addon works without it.
 WFAdaptiveGraphicsExternalScan = nil
