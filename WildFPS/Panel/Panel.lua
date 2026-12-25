@@ -690,10 +690,40 @@ end
 
 function UI.Latency() return latencyNow() end
 
+-- The readout's own health colors: green when the number is fine, red when it is not. FPS is fine at 60 or
+-- more, or at your goal when your goal is under 60. Latency is fine at 100 ms or less.
+local FPS_OK_LEVEL, MS_OK_LEVEL = 60, 100
+local HEALTH_COLORS = { ok = { 0.35, 0.70, 0.40 }, bad = { 0.90, 0.25, 0.25 } }
+
+function UI.FpsHealthy(fps)
+	local goal = fpsGoal() or FPS_OK_LEVEL
+	return (tonumber(fps) or 0) >= math.min(goal, FPS_OK_LEVEL)
+end
+
+function UI.LatencyHealthy(ms) return (tonumber(ms) or 0) <= MS_OK_LEVEL end
+
+function UI.HealthColor(ok) return HEALTH_COLORS[ok and "ok" or "bad"] end
+
+local function hexColor(c)
+	return string.format("%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5))
+end
+
+-- "61 fps  29 ms" with FPS and latency each in its own color.
+function UI.FpsLatencyText(fps, ms)
+	local fc, mc = UI.HealthColor(UI.FpsHealthy(fps)), UI.HealthColor(UI.LatencyHealthy(ms))
+	return string.format("|cff%s%d fps|r  |cff%s%d ms|r", hexColor(fc), fps, hexColor(mc), ms)
+end
+
 local function fpsTip(self)
 	local active = ns.Apply.Active() or {}
 	local loc = active.loc or {}
-	local lines = { string.format(L.FPS_TIP_PLACE, loc.name or L.UNKNOWN_PLACE, ns.Location.LABELS[loc.key] or L.UNKNOWN_PLACE), string.format(L.FPS_TIP_PROFILE, UI.ActiveProfileName(active)), string.format(L.FPS_TIP_LATENCY, latencyNow()) }
+	local fps, ms = fpsNow(), latencyNow()
+	local lines = {
+		string.format(L.FPS_TIP_PLACE, loc.name or L.UNKNOWN_PLACE, ns.Location.LABELS[loc.key] or L.UNKNOWN_PLACE),
+		string.format(L.FPS_TIP_PROFILE, UI.ActiveProfileName(active)),
+		{ text = string.format(L.FPS_TIP_NOW, fps), color = UI.HealthColor(UI.FpsHealthy(fps)) },
+		{ text = string.format(L.FPS_TIP_LATENCY, ms), color = UI.HealthColor(UI.LatencyHealthy(ms)) },
+	}
 	if ns.Smart and ns.Smart.Enabled() then lines[#lines + 1] = string.format(L.FPS_TIP_SMART, UI.SmartStatus(ns.Smart.State()), math.floor(fpsGoal() + 0.5)) end
 	if #batches > 0 then
 		lines[#lines + 1] = { text = L.FPS_TIP_CHANGES, color = { NORMAL_FONT_COLOR:GetRGB() } }
@@ -770,8 +800,7 @@ local function tickFps()
 
 	placeFps()
 	local fps = math.floor((tonumber(ns.plain(GetFramerate())) or 0) + 0.5)
-	fpsFrame.text:SetText(string.format(L.FPS_LATENCY, fps, latencyNow()))
-	fpsFrame.text:SetTextColor(FPS_COLORS[UI.FpsColor(fps, fpsGoal())]:GetRGB())
+	fpsFrame.text:SetText(UI.FpsLatencyText(fps, latencyNow()))
 	if UI.TooltipOwner and UI.TooltipOwner() == fpsFrame then fpsTip(fpsFrame) end
 end
 
@@ -807,6 +836,7 @@ local function buildMinimapFps()
 	frame.text = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	frame.text:SetPoint("CENTER", 0, -1)
 	frame.text:SetText(string.format(L.FPS_LATENCY, 999, 999))
+	frame.text:SetTextColor(1, 1, 1, 1)
 	frame:SetWidth(math.ceil(frame.text:GetStringWidth()) + FPS_PAD)
 	frame.glow = frame:CreateTexture(nil, "BACKGROUND", nil, -1)
 	frame.glow:SetTexture(GLOW)
