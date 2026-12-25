@@ -715,7 +715,7 @@ test("debug report prints version, state, zone, Spy, CVars and extras even with 
     run(mock, "debug")
     truthy(#mock.prints > before, "debug printed with chat off")
     local text = mock:Chat()
-    contains(text, "version=1.2.1", "debug version")
+    contains(text, "version=1.2.2", "debug version")
     contains(text, "enabled=true active=true lowMode=false preview=false conflict=none pending=false", "debug state")
     contains(text, 'zone="Stormwind City" map=1453 subzone="Trade District" trigger=capital fps=47', "debug zone")
     contains(text, "spy loaded=true enabled=false paused=true", "debug spy")
@@ -804,7 +804,7 @@ test("options panel checkboxes, sliders and zone buttons update settings", funct
     local beforeDebug = #mock.prints
     mock:FindButton("Print debug report"):Click()
     truthy(#mock.prints > beforeDebug, "debug button prints")
-    contains(mock:Chat(), "debug: version=1.2.1", "debug button output")
+    contains(mock:Chat(), "debug: version=1.2.2", "debug button output")
 end)
 
 -- 14b. ForeverVisuals compatibility.
@@ -863,7 +863,7 @@ test("key binding labels, automatic Bindings.xml and TOC entries are present", f
     local f = assert(io.open(root .. "/WildCity/WildCity.toc", "rb"))
     local toc = f:read("*a")
     f:close()
-    contains(toc, "## Version: 1.2.1", "TOC version")
+    contains(toc, "## Version: 1.2.2", "TOC version")
     contains(toc, "WildCity.lua", "TOC WildCity.lua")
     contains(toc, "Options.lua", "TOC Options.lua")
     -- WoW loads Bindings.xml automatically. Listing it in the TOC loads it twice and prints XML warnings.
@@ -878,7 +878,7 @@ test("key binding labels, automatic Bindings.xml and TOC entries are present", f
     eq(headerCount, 1, "WILDCITY header declared once")
     eq(mock.env.SLASH_WILDCITY1, "/wildcity", "slash /wildcity")
     eq(mock.env.SLASH_WILDCITY2, "/wc", "slash /wc")
-    eq(ns.version(), "1.2.1", "version metadata")
+    eq(ns.version(), "1.2.2", "version metadata")
 end)
 
 -- 16. Adaptive Graphics (merged from WoW Forever Adaptive Graphics).
@@ -1213,6 +1213,77 @@ test("adaptive Spy handoff: turning Spy on by hand inside a city is respected", 
     eq(ns.db().spyPaused, true, "paused on next visit")
     eq(mock.spy.db.profile.Enabled, false, "Spy paused again")
     eq(FT.db.activeSituation, "city", "city profile active again")
+end)
+
+test("adaptive lowers whole levels, learns the PC limit when a step fails, and holds steady afterwards", function()
+    local mock, ns = newAddon({ map = 1429, zone = "Elwynn Forest" })
+    local FT = ns.FT
+    run(mock, "adaptive on")
+    local p = FT.profiles.world
+    local st = FT.adapt
+    local t = FT.AdaptNow() + 60  -- after the ignore and cooldown windows
+    local i = 0
+    while st.depth == 0 and i < 30 do FT.AdaptTick(t + i, 40); i = i + 1 end
+    eq(st.depth, 1, "stepped one whole level down")
+    local low = FT.AdaptValues(p, 1, FT.hw)
+    for _, k in ipairs({ "graphicsQuality", "graphicsViewDistance", "graphicsShadowQuality", "farclip" }) do
+        eq(mock.cvars[k], tostring(low[k]), "level 1 cvar " .. k)
+    end
+    truthy(tonumber(low.graphicsQuality) < tonumber(p.values.graphicsQuality), "base preset lowered with the level")
+
+    -- The probe shows no gain at 40 FPS: revert, mark CPU-limited and lower the target.
+    for j = 0, 60 do
+        if st.depth == 0 and FT.db.cpuLimited.world then break end
+        FT.AdaptTick(t + i + j, 40)
+    end
+    eq(st.depth, 0, "failed step reverted to the profile level")
+    truthy(FT.db.cpuLimited.world, "situation marked CPU-limited")
+    local target = FT.AdaptTarget("world")
+    truthy(target and target < p.target, "target lowered below the profile target")
+    eq(target, 38, "learned target is 95% of the held 40 FPS")
+    eq(mock.cvars.graphicsViewDistance, tostring(p.values.graphicsViewDistance), "profile values restored after revert")
+    contains(FT.AdaptiveStatusLine(), "CPU-limited here", "status explains the held level")
+    contains(FT.AdaptiveStatusLine(), "target " .. target .. " FPS", "status shows the learned target")
+
+    -- Low and high FPS both keep the held level: no flapping.
+    for j = 0, 80 do FT.AdaptTick(t + 400 + j, 35) end
+    eq(st.depth, 0, "no step down while CPU-limited")
+    for j = 0, 80 do FT.AdaptTick(t + 600 + j, 120) end
+    eq(st.depth, 0, "no step up while CPU-limited")
+    eq(mock.cvars.graphicsQuality, tostring(p.values.graphicsQuality), "profile level kept")
+
+    -- Reset learning clears the flags and the learned target.
+    FT.AdaptResetLearning()
+    falsy(FT.db.cpuLimited.world, "CPU limit cleared")
+    eq(FT.AdaptTarget("world"), p.target, "target back to the profile target")
+
+    -- A step that raises FPS is kept, and sustained headroom steps back up.
+    local mock2, ns2 = newAddon({ map = 1429, zone = "Elwynn Forest" })
+    local FT2 = ns2.FT
+    run(mock2, "adaptive on")
+    local st2, p2 = FT2.adapt, FT2.profiles.world
+    local t2 = FT2.AdaptNow() + 60
+    local k = 0
+    while st2.depth == 0 and k < 30 do FT2.AdaptTick(t2 + k, 40); k = k + 1 end
+    eq(st2.depth, 1, "second run stepped down")
+    local up = false
+    for j = 0, 90 do
+        FT2.AdaptTick(t2 + k + j, 90)
+        if st2.depth == 0 and not st2.probe then up = true; break end
+    end
+    truthy(up, "sustained headroom stepped back up to the profile level")
+    falsy(FT2.db.cpuLimited.world, "a useful step is not marked CPU-limited")
+    eq(FT2.AdaptTarget("world"), p2.target, "target not lowered when a step helps")
+    eq(mock2.cvars.graphicsViewDistance, tostring(p2.values.graphicsViewDistance), "profile level live again")
+
+    -- Old single-setting learning from 1.2.1 is cleared once.
+    local mock3, ns3 = newAddon()
+    local ad = ns3.db().adaptive
+    ad.cpuLimited = { world = { before = 50 } }
+    ad.cpuLimitedVersion = nil
+    ns3.FT.InitDB()
+    eq(next(ad.cpuLimited), nil, "old CPU-limited learning cleared")
+    eq(ad.cpuLimitedVersion, 2, "learning version stored")
 end)
 
 -- Run all tests.

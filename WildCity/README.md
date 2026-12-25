@@ -1,8 +1,8 @@
 # WildCity
 
-> **[Download WildCity 1.2.1 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.2.1/WildCity-1.2.1.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.1))
+> **[Download WildCity 1.2.2 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.2.2/WildCity-1.2.2.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.2))
 
-**Latest stable release: WildCity 1.2.1 for World of Warcraft Forever (interface 16001, 16002).**
+**Latest stable release: WildCity 1.2.2 for World of Warcraft Forever (interface 16001, 16002).**
 The package contains one install folder, `WildCity`.
 
 WildCity is an edited copy of CityMode 1.0.0 by zeroge (diegodiaz1256, MIT). It raises FPS in capital cities.
@@ -18,9 +18,17 @@ In capitals the game is limited by its main CPU thread (lots of players and obje
 
 Nothing changes during combat: it waits until combat ends.
 
-Version 1.2.1 adds clickable controls to the WildCity settings panel for low mode, temporary normal graphics, the debug report and the Adaptive Graphics setup wizard. Version 1.2.0 added **optional Adaptive Graphics**, merged from WoW Forever Adaptive Graphics 1.0.4 with the author's permission. It is off by default.
+Version 1.2.2 fixes Adaptive Graphics live tuning: it steps whole quality levels and learns the FPS your PC can hold. Version 1.2.1 added clickable controls to the WildCity settings panel. Version 1.2.0 added **optional Adaptive Graphics**, merged from WoW Forever Adaptive Graphics 1.0.4 with the author's permission. It is off by default.
 
-## What's new in 1.2.1
+## What's new in 1.2.2
+
+- **Whole-level tuning:** Adaptive lowers or raises one full quality level at a time, including the base quality preset. It no longer changes five separate setting groups by one notch each.
+- **Learned FPS target:** when a lower level does not raise FPS, the step is reverted and the target for that situation is lowered to 95% of the FPS your PC holds. A PC that holds 58 FPS gets a 55 FPS target instead of chasing 63 FPS.
+- **Stable settings:** while a situation is CPU-limited, Adaptive holds its current level instead of lowering and raising the same settings again. "Reset Adaptive learning" (or `/adaptive live reset`) clears the flags and targets so it can try again.
+- **Clean update:** CPU-limited flags and targets saved by 1.2.1 are cleared once on update.
+- **Clearer status:** Overview, Profiles and Compare show the current level, the learned target and why settings are held.
+
+## What was in 1.2.1
 
 - **Clickable settings:** the WildCity settings panel now has a "Low mode in any zone" checkbox, a "Show normal graphics for now" checkbox, a "Print debug report" button and an "Open setup wizard" button. You no longer need `/wildcity low`, `/wildcity normal`, `/wildcity debug` or `/wildcity adaptive wizard`. The slash commands still work.
 - **Clearer hint:** the panel footer now points to the panel controls and `/wildcity help` instead of listing individual commands.
@@ -33,7 +41,7 @@ Tick **Use situation profiles instead of capital mode** in the WildCity settings
 
 - **Hardware scan:** reads your graphics card, video memory, screen size and original quality, and builds six situation profiles: Open World, Major City, Dungeon / M+, Raid, PvP / Battleground and Screenshot / Max.
 - **Auto-switching:** applies the profile for your situation when you change zone or enter an instance. Never in combat; a queued change waits until combat ends.
-- **Live FPS fine-tuning:** after sustained low FPS, lowers the heaviest settings one step at a time; after sustained headroom, raises them back, never above the profile. If a step does not raise FPS, it is reverted and that situation is marked CPU-limited.
+- **Live FPS fine-tuning:** after sustained low FPS, lowers one whole quality level; after sustained headroom, raises one level back, never above the profile. If a step does not raise FPS, it is reverted, the situation is marked CPU-limited, settings are held, and its FPS target is lowered to what the PC can hold.
 - **Window:** `/adaptive`, `/adgfx`, the Options button, or right-click the minimap button (hidden by default; `/adaptive minimap`). Tabs: Overview, Profiles, Tune, Compare, Benchmark, Restore, Effective values, Log. The setup wizard opens from the window or `/adaptive wizard`.
 - **Benchmark:** measures average FPS, 1% low and frame times, then suggests a one-step profile change.
 - **Restore originals / snapshots:** puts back the values captured before adaptive mode changed anything.
@@ -110,7 +118,7 @@ Every main action is clickable in the WildCity settings panel. The commands belo
 | `/wildcity adaptive apply [situation]` | apply a situation profile now (world, city, dungeon, raid, pvp, screenshot) |
 | `/wildcity adaptive restore` | restore your original settings |
 | `/wildcity adaptive wizard` | open the setup wizard |
-| `/wildcity adaptive live [on\|off\|reset]` | toggle live FPS fine-tuning or reset CPU-limited learning |
+| `/wildcity adaptive live [on\|off\|reset]` | toggle live FPS fine-tuning or reset CPU-limited learning and learned FPS targets |
 | `/wildcity adaptive auto [on\|off]` | toggle auto-switching |
 | `/wildcity debug` | print version, state, zone, Spy state, adaptive state and CVar values for a bug report |
 | `/wildcity help` | list commands |
@@ -144,8 +152,8 @@ Install the `WildCity` folder from the ZIP into `_forever_\Interface\AddOns`. Do
 
 If you used CityMode or ModoCiudad, remove the old addon folder before you install WildCity. If both are loaded, WildCity turns itself off with a warning. If the separate **WoW Forever Adaptive Graphics** addon is installed, remove it before you turn on WildCity's adaptive mode (WildCity refuses to start adaptive mode beside it).
 
-- [WildCity 1.2.1](https://github.com/uncle-bone/WildCity/releases/download/v1.2.1/WildCity-1.2.1.zip)
-- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.1)
+- [WildCity 1.2.2](https://github.com/uncle-bone/WildCity/releases/download/v1.2.2/WildCity-1.2.2.zip)
+- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.2)
 
 ## Tests
 
