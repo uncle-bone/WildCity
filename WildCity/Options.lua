@@ -4,6 +4,7 @@ local L = ns.L
 
 local panel = CreateFrame("Frame")
 panel.name = "WildCity"
+panel:SetSize(600, 740)
 panel:Hide()
 
 local controls = {}
@@ -74,61 +75,73 @@ sub:SetText(L("In capital cities, lowers what weighs on WoW's main CPU core and 
     "En las capitales baja lo que carga el núcleo principal de WoW y al salir restaura tus ajustes. Los cambios se aplican al momento si estás en una zona elegida o en modo bajo."))
 
 local db = ns.db
+local function sync() if ns.panelRefresh then ns.panelRefresh() end end
 check(L("Enabled", "Activado"), 16, -68, function() return db().enabled end, function(v) db().enabled = v; ns.update() end)
 check(L("Pause Spy in capitals", "Pausar Spy en las capitales"), 16, -94, function() return db().pauseSpy end, function(v) db().pauseSpy = v; ns.update(true) end)
 check(L("Chat messages", "Avisos en el chat"), 16, -120, function() return db().chat end, function(v) db().chat = v end)
+check(L("Low mode in any zone", "Modo bajo en cualquier zona"), 16, -146,
+    function() return db().lowMode == true end,
+    function(v) ns.setLowMode(v); sync() end)
+check(L("Show normal graphics for now", "Mostrar gráficos normales por ahora"), 16, -172,
+    function() return ns.preview == true end,
+    function(v) ns.setPreview(v); sync() end)
 
-header(L("City values", "Valores en ciudad"), -156)
-slider(L("View distance", "Distancia de visión"), 24, -186, 1, 10, 1, "graphicsViewDistance")
-slider(L("Environment detail", "Detalle de entorno"), 24, -230, 1, 10, 1, "graphicsEnvironmentDetail")
-slider(L("Ground clutter", "Vegetación"), 24, -274, 1, 10, 1, "graphicsGroundClutter")
-slider(L("Particle density", "Partículas"), 24, -318, 1, 5, 1, "graphicsParticleDensity")
-slider(L("Draw distance (farclip)", "Distancia de dibujado (farclip)"), 24, -362, 1000, 7000, 500, "farclip")
+header(L("City values", "Valores en ciudad"), -206)
+slider(L("View distance", "Distancia de visión"), 24, -236, 1, 10, 1, "graphicsViewDistance")
+slider(L("Environment detail", "Detalle de entorno"), 24, -280, 1, 10, 1, "graphicsEnvironmentDetail")
+slider(L("Ground clutter", "Vegetación"), 24, -324, 1, 10, 1, "graphicsGroundClutter")
+slider(L("Particle density", "Partículas"), 24, -368, 1, 5, 1, "graphicsParticleDensity")
+slider(L("Draw distance (farclip)", "Distancia de dibujado (farclip)"), 24, -412, 1000, 7000, 500, "farclip")
 
 header(L("Capitals", "Capitales"), -156, 320)
 for i, c in ipairs(ns.CAPITALS) do
     check(c.name, 320, -184 - (i - 1) * 26, function() return db().capitals[c.id] end, function(v) db().capitals[c.id] = v; ns.update() end)
 end
 
-header(L("Extra savings (optional)", "Ahorro extra (opcional)"), -402)
+header(L("Extra savings (optional)", "Ahorro extra (opcional)"), -456)
 for i, def in ipairs(ns.EXTRA_DEFS) do
-    check(def.label, 16, -426 - (i - 1) * 26, function() return db().extras[def.flag] end, function(v)
+    check(def.label, 16, -480 - (i - 1) * 26, function() return db().extras[def.flag] end, function(v)
         db().extras[def.flag] = v
         ns.update(true)
     end)
 end
 
 -- Extra zones: any busy place the player adds with the buttons or /wildcity add.
-header(L("Extra zones", "Zonas extra"), -360, 320)
+header(L("Extra zones", "Zonas extra"), -356, 320)
 local refresh
 local zoneLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-zoneLabel:SetPoint("TOPLEFT", 320, -384)
+zoneLabel:SetPoint("TOPLEFT", 320, -380)
 zoneLabel:SetWidth(256); zoneLabel:SetJustifyH("LEFT")
-button(L("Add current zone", "Añadir zona actual"), 320, -410, 122, function() ns.addCurrentZone(); refresh() end)
-button(L("Remove current zone", "Quitar zona actual"), 448, -410, 128, function() ns.removeCurrentZone(); refresh() end)
+button(L("Add current zone", "Añadir zona actual"), 320, -406, 122, function() ns.addCurrentZone(); refresh() end)
+button(L("Remove current zone", "Quitar zona actual"), 448, -406, 128, function() ns.removeCurrentZone(); refresh() end)
 local extraLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-extraLabel:SetPoint("TOPLEFT", 320, -440)
+extraLabel:SetPoint("TOPLEFT", 320, -436)
 extraLabel:SetWidth(256); extraLabel:SetJustifyH("LEFT")
+button(L("Print debug report", "Imprimir informe de error"), 320, -492, 180, function() ns.printDebug() end)
 
 -- Adaptive Graphics: optional situation profiles (open world, city, dungeon, raid, PvP).
 -- Off by default; capital mode above stays in charge until this is ticked.
-header(L("Adaptive graphics (optional)", "Gráficos adaptativos (opcional)"), -486)
-check(L("Use situation profiles instead of capital mode", "Usar perfiles por situación en vez del modo capital"), 16, -512,
+header(L("Adaptive graphics (optional)", "Gráficos adaptativos (opcional)"), -566)
+check(L("Use situation profiles instead of capital mode", "Usar perfiles por situación en vez del modo capital"), 16, -592,
     function() return db().adaptive ~= nil and db().adaptive.enabled == true end,
     function(v) ns.setAdaptiveEnabled(v) end)
-button(L("Open Adaptive Graphics window", "Abrir ventana de Gráficos Adaptativos"), 400, -508, 180, function()
+button(L("Open Adaptive Graphics window", "Abrir ventana de Gráficos Adaptativos"), 400, -588, 180, function()
     local FT = ns.FT
     if FT and FT.UI and FT.UI.Toggle then FT.UI.Toggle() end
 end)
+button(L("Open setup wizard", "Abrir asistente de configuración"), 400, -618, 180, function()
+    local FT = ns.FT
+    if FT and FT.UI and FT.UI.ShowWizard then FT.UI.ShowWizard() end
+end)
 
 local status = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-status:SetPoint("TOPLEFT", 16, -556)
+status:SetPoint("TOPLEFT", 16, -656)
 status:SetWidth(560); status:SetJustifyH("LEFT")
 local hint = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-hint:SetPoint("TOPLEFT", 16, -580)
+hint:SetPoint("TOPLEFT", 16, -680)
 hint:SetWidth(560); hint:SetJustifyH("LEFT")
-hint:SetText(L("Keybinds: Game Menu > Options > Key Bindings > WildCity. /wildcity low = low mode anywhere; /wildcity normal = normal graphics for now. Adaptive graphics adds /adaptive for its own window.",
-    "Teclas: Menú del juego > Opciones > Asignación de teclas > WildCity. /wildcity low = modo bajo en cualquier zona; /wildcity normal = gráficos normales por ahora. Los gráficos adaptativos añaden /adaptive para su propia ventana."))
+hint:SetText(L("Keybinds: Game Menu > Options > Key Bindings > WildCity. All settings are also on this panel. Slash commands still work: /wildcity help.",
+    "Teclas: Menú del juego > Opciones > Asignación de teclas > WildCity. Todos los ajustes también están en este panel. Los comandos siguen funcionando: /wildcity help."))
 
 refresh = function()
     for _, c in ipairs(controls) do c.refresh() end

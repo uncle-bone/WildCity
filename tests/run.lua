@@ -715,7 +715,7 @@ test("debug report prints version, state, zone, Spy, CVars and extras even with 
     run(mock, "debug")
     truthy(#mock.prints > before, "debug printed with chat off")
     local text = mock:Chat()
-    contains(text, "version=1.2.0", "debug version")
+    contains(text, "version=1.2.1", "debug version")
     contains(text, "enabled=true active=true lowMode=false preview=false conflict=none pending=false", "debug state")
     contains(text, 'zone="Stormwind City" map=1453 subzone="Trade District" trigger=capital fps=47', "debug zone")
     contains(text, "spy loaded=true enabled=false paused=true", "debug spy")
@@ -777,6 +777,34 @@ test("options panel checkboxes, sliders and zone buttons update settings", funct
     eq(#ns.db().extraZones, 0, "button removes extra zone")
     eq(ns.active, false, "removed zone restores")
     assertAllNormal(mock)
+
+    -- Clickable low mode, temporary normal graphics and debug report buttons.
+    local low = mock:FindCheckbox("Low mode in any zone")
+    truthy(low, "low mode checkbox")
+    local normal = mock:FindCheckbox("Show normal graphics for now")
+    truthy(normal, "normal graphics checkbox")
+    truthy(mock:FindButton("Print debug report"), "debug report button")
+    truthy(mock:FindButton("Open setup wizard"), "setup wizard button")
+    low:Click(true)
+    eq(ns.db().lowMode, true, "low mode checkbox on")
+    eq(ns.active, true, "low mode applies anywhere")
+    eq(low:GetChecked(), true, "low mode checkbox checked")
+    eq(mock.cvars.graphicsViewDistance, "5", "low mode uses slider value")
+    normal:Click(true)
+    eq(ns.preview, true, "preview checkbox on")
+    eq(normal:GetChecked(), true, "preview checkbox checked")
+    assertAllNormal(mock)
+    normal:Click(false)
+    eq(ns.preview, false, "preview checkbox off")
+    eq(mock.cvars.graphicsViewDistance, "5", "low values back after preview off")
+    low:Click(false)
+    eq(ns.db().lowMode, false, "low mode checkbox off")
+    eq(ns.active, false, "low mode off restores")
+    assertAllNormal(mock)
+    local beforeDebug = #mock.prints
+    mock:FindButton("Print debug report"):Click()
+    truthy(#mock.prints > beforeDebug, "debug button prints")
+    contains(mock:Chat(), "debug: version=1.2.1", "debug button output")
 end)
 
 -- 14b. ForeverVisuals compatibility.
@@ -835,7 +863,7 @@ test("key binding labels, automatic Bindings.xml and TOC entries are present", f
     local f = assert(io.open(root .. "/WildCity/WildCity.toc", "rb"))
     local toc = f:read("*a")
     f:close()
-    contains(toc, "## Version: 1.2.0", "TOC version")
+    contains(toc, "## Version: 1.2.1", "TOC version")
     contains(toc, "WildCity.lua", "TOC WildCity.lua")
     contains(toc, "Options.lua", "TOC Options.lua")
     -- WoW loads Bindings.xml automatically. Listing it in the TOC loads it twice and prints XML warnings.
@@ -850,7 +878,7 @@ test("key binding labels, automatic Bindings.xml and TOC entries are present", f
     eq(headerCount, 1, "WILDCITY header declared once")
     eq(mock.env.SLASH_WILDCITY1, "/wildcity", "slash /wildcity")
     eq(mock.env.SLASH_WILDCITY2, "/wc", "slash /wc")
-    eq(ns.version(), "1.2.0", "version metadata")
+    eq(ns.version(), "1.2.1", "version metadata")
 end)
 
 -- 16. Adaptive Graphics (merged from WoW Forever Adaptive Graphics).

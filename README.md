@@ -1,27 +1,34 @@
 # WildCity
 
-> **[Download WildCity 1.2.0 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.2.0/WildCity-1.2.0.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.0))
+> **[Download WildCity 1.2.1 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.2.1/WildCity-1.2.1.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.1))
 
-**Latest stable release: WildCity 1.2.0 for World of Warcraft Forever (interface 16001, 16002).**
+**Latest stable release: WildCity 1.2.1 for World of Warcraft Forever (interface 16001, 16002).**
 The package contains one install folder, `WildCity`.
 
 WildCity is an edited copy of CityMode 1.0.0 by zeroge (diegodiaz1256, MIT).
 It lowers view distance, environment detail, ground clutter, particles and draw distance in capital cities, can pause Spy (the PvP addon that lists nearby enemy players), and restores your own settings when you leave. It waits for combat to end before it changes anything.
 
-Version 1.2.0 adds **optional Adaptive Graphics**, merged from WoW Forever Adaptive Graphics 1.0.4 with the author's permission. It is **off by default**: capital mode works exactly as before until you tick "Use situation profiles instead of capital mode" in the WildCity settings, or run `/wildcity adaptive on`.
+Version 1.2.1 makes every main setting clickable in the WildCity settings panel: low mode, temporary normal graphics, the debug report and the Adaptive Graphics setup wizard. You no longer need slash commands for these.
+
+Version 1.2.0 added **optional Adaptive Graphics**, merged from WoW Forever Adaptive Graphics 1.0.4 with the author's permission. It is **off by default**: capital mode works exactly as before until you tick "Use situation profiles instead of capital mode" in the WildCity settings, or run `/wildcity adaptive on`.
 
 ## Downloads
 
 Install the `WildCity` folder from the ZIP into your `Interface/AddOns` folder. Do not install the ZIP file itself.
 
-- [WildCity 1.2.0](https://github.com/uncle-bone/WildCity/releases/download/v1.2.0/WildCity-1.2.0.zip)
-- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.0)
+- [WildCity 1.2.1](https://github.com/uncle-bone/WildCity/releases/download/v1.2.1/WildCity-1.2.1.zip)
+- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.1)
 
 If you used CityMode or ModoCiudad, remove the old addon folder before you install WildCity. If both are loaded, WildCity turns itself off with a warning. If the separate WoW Forever Adaptive Graphics addon is loaded, WildCity's adaptive mode stays off until you remove it.
 
 Open the settings with `/wildcity`, `/wc`, or Game Menu → Options → AddOns → **WildCity**. See [WildCity/README.md](WildCity/README.md) for the full settings, command and key binding list.
 
-## What's new in 1.2.0
+## What's new in 1.2.1
+
+- **Clickable settings in the WildCity settings panel**: "Low mode in any zone" checkbox, "Show normal graphics for now" checkbox, "Print debug report" button and "Open setup wizard" button. These replace the need for `/wildcity low`, `/wildcity normal`, `/wildcity debug` and `/wildcity adaptive wizard`. The slash commands still work.
+- **Clearer hint**: the panel footer now points to the panel controls and `/wildcity help` instead of listing individual commands.
+
+## What was in 1.2.0
 
 ### Optional Adaptive Graphics (off by default)
 
@@ -64,6 +71,8 @@ Open the settings with `/wildcity`, `/wc`, or Game Menu → Options → AddOns �
 - Low mode anywhere, temporary normal graphics, optional extra savings (friendly nameplates, shadows, spell effects), extra zones, conflict guard for CityMode/ModoCiudad, Spy handoff fix, `/wildcity debug`, automatic checks, and tag-driven releases.
 
 ## Commands
+
+Every main action is clickable in the WildCity settings panel. The commands below are still available.
 
 - `/wildcity` (`/wc`, `/citymode`, `/cm`) - open settings
 - `/wildcity on` · `off` · `toggle` - automatic capital mode (not available while adaptive graphics is on)

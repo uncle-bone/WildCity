@@ -1,8 +1,8 @@
 # WildCity
 
-> **[Download WildCity 1.2.0 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.2.0/WildCity-1.2.0.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.0))
+> **[Download WildCity 1.2.1 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.2.1/WildCity-1.2.1.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.1))
 
-**Latest stable release: WildCity 1.2.0 for World of Warcraft Forever (interface 16001, 16002).**
+**Latest stable release: WildCity 1.2.1 for World of Warcraft Forever (interface 16001, 16002).**
 The package contains one install folder, `WildCity`.
 
 WildCity is an edited copy of CityMode 1.0.0 by zeroge (diegodiaz1256, MIT). It raises FPS in capital cities.
@@ -18,9 +18,14 @@ In capitals the game is limited by its main CPU thread (lots of players and obje
 
 Nothing changes during combat: it waits until combat ends.
 
-Version 1.2.0 adds **optional Adaptive Graphics**, merged from WoW Forever Adaptive Graphics 1.0.4 with the author's permission. It is off by default.
+Version 1.2.1 adds clickable controls to the WildCity settings panel for low mode, temporary normal graphics, the debug report and the Adaptive Graphics setup wizard. Version 1.2.0 added **optional Adaptive Graphics**, merged from WoW Forever Adaptive Graphics 1.0.4 with the author's permission. It is off by default.
 
-## What's new in 1.2.0
+## What's new in 1.2.1
+
+- **Clickable settings:** the WildCity settings panel now has a "Low mode in any zone" checkbox, a "Show normal graphics for now" checkbox, a "Print debug report" button and an "Open setup wizard" button. You no longer need `/wildcity low`, `/wildcity normal`, `/wildcity debug` or `/wildcity adaptive wizard`. The slash commands still work.
+- **Clearer hint:** the panel footer now points to the panel controls and `/wildcity help` instead of listing individual commands.
+
+## What was in 1.2.0
 
 ### Adaptive Graphics (optional, off by default)
 
@@ -77,15 +82,19 @@ Adaptive mode and capital mode never run together. Turning adaptive on first res
 Game Menu → Options → AddOns → **WildCity**, or `/wildcity`:
 
 - Enabled · Pause Spy in capitals · Chat messages
+- Low mode in any zone · Show normal graphics for now
 - City values: view distance, environment detail, ground clutter, particles, draw distance
 - Capitals: Stormwind, Ironforge, Darnassus, Orgrimmar, Thunder Bluff, Undercity
 - Extra savings (optional): Hide friendly nameplates · Lower shadows · Lower spell effects
 - Extra zones: Add current zone · Remove current zone, plus the list of added zones
-- **Adaptive graphics (optional):** Use situation profiles instead of capital mode · Open Adaptive Graphics window
+- Print debug report
+- **Adaptive graphics (optional):** Use situation profiles instead of capital mode · Open Adaptive Graphics window · Open setup wizard
 
 Changes apply immediately if you are in a chosen zone or in low mode. Tip: change your normal graphics settings outside capitals (inside, WildCity puts back the values it saved on entry).
 
 ## Commands
+
+Every main action is clickable in the WildCity settings panel. The commands below are still available.
 
 | Command | |
 |---|---|
@@ -135,8 +144,8 @@ Install the `WildCity` folder from the ZIP into `_forever_\Interface\AddOns`. Do
 
 If you used CityMode or ModoCiudad, remove the old addon folder before you install WildCity. If both are loaded, WildCity turns itself off with a warning. If the separate **WoW Forever Adaptive Graphics** addon is installed, remove it before you turn on WildCity's adaptive mode (WildCity refuses to start adaptive mode beside it).
 
-- [WildCity 1.2.0](https://github.com/uncle-bone/WildCity/releases/download/v1.2.0/WildCity-1.2.0.zip)
-- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.0)
+- [WildCity 1.2.1](https://github.com/uncle-bone/WildCity/releases/download/v1.2.1/WildCity-1.2.1.zip)
+- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.1)
 
 ## Tests
 

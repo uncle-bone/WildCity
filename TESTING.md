@@ -1,6 +1,6 @@
-# WildCity 1.2.0 test plan
+# WildCity 1.2.1 test plan
 
-WildCity 1.2.0 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results. First test capital mode (the default), then test the optional Adaptive Graphics section.
+WildCity 1.2.1 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results. First test capital mode (the default), then test the optional Adaptive Graphics section.
 
 ## Before you start
 
@@ -49,15 +49,15 @@ Run `/wildcity debug` after each step and keep the output for any failure. It pr
 
 ### Low mode anywhere
 
-- [ ] Outside a capital, press the "toggle low mode anywhere" key (or run `/wildcity low`). The city values should apply, Spy should pause, and you should see "low mode on (any zone)." and "low mode: city graphics, Spy paused."
+- [ ] Outside a capital, tick "Low mode in any zone" in the WildCity settings (or press the "toggle low mode anywhere" key, or run `/wildcity low`). The city values should apply, Spy should pause, and you should see "modo bajo" / "low mode on (any zone)." and "low mode: city graphics, Spy paused."
 - [ ] Enter and leave a capital while low mode is on. Settings must stay low.
-- [ ] Press the key again (or run `/wildcity low off`). Your exact normal values must return and Spy must resume.
+- [ ] Untick "Low mode in any zone" (or press the key again, or run `/wildcity low off`). Your exact normal values must return and Spy must resume, and the checkbox must be empty.
 - [ ] Run `/wildcity low`, then `/reload`. Low mode should still be on after the reload. Run `/wildcity low off`: your normal values must return.
 
 ### Temporary normal graphics
 
-- [ ] In a capital (or in low mode), press the "show normal graphics for a moment" key (or run `/wildcity normal`). Your normal values should return and Spy should resume. You should see "normal graphics on for now."
-- [ ] Press the key again. The low preset should return.
+- [ ] In a capital (or in low mode), tick "Show normal graphics for now" in the WildCity settings (or press the "show normal graphics for a moment" key, or run `/wildcity normal`). Your normal values should return and Spy should resume. You should see "normal graphics on for now." and the checkbox must be ticked.
+- [ ] Untick the checkbox (or press the key again). The low preset should return and the checkbox must be empty.
 - [ ] Turn preview on in a capital, then leave the city. Preview should clear by itself. Re-enter the city: low settings should apply without pressing the key again.
 - [ ] Outside a capital with low mode off, press the preview key. Nothing should change; the chat should say WildCity is not lowering your graphics now.
 
@@ -81,7 +81,10 @@ Run `/wildcity debug` after each step and keep the output for any failure. It pr
 
 ### Settings search and options
 
-- [ ] Open Game Menu > Options > AddOns > WildCity. All checkboxes, sliders and buttons should show. Move each slider; the game values should change at once if you are in a chosen zone.
+- [ ] Open Game Menu > Options > AddOns > WildCity (or run `/wc`). All checkboxes, sliders and buttons should show, including "Low mode in any zone", "Show normal graphics for now", "Print debug report" and "Open setup wizard". Move each slider; the game values should change at once if you are in a chosen zone.
+- [ ] Click "Print debug report". The same debug lines as `/wildcity debug` should print in chat, even with chat messages off.
+- [ ] Click "Open setup wizard". The Adaptive Graphics setup wizard should open. Close it.
+- [ ] Turn adaptive graphics on, then click "Low mode in any zone" and "Show normal graphics for now". Each must stay empty and print that adaptive graphics is on.
 - [ ] Change a slider outside a capital. The new value should apply the next time you enter.
 - [ ] Check that the status line at the bottom is green in city/low mode, yellow during preview, red on a conflict, and plain otherwise.
 
@@ -97,7 +100,7 @@ Run `/wildcity debug` after each step and keep the output for any failure. It pr
 ### Adaptive Graphics (optional, off by default)
 
 - [ ] Fresh login with adaptive mode off: nothing changes, no Adaptive window opens, no "Adaptive" chat tab is created, and `/wildcity debug` shows `adaptive enabled=false ...`.
-- [ ] Run `/wildcity adaptive on` outside a capital. The window can be opened with `/adaptive`. Check the Overview tab: hardware lines, profiles, status and drift check should show. Run `/wildcity adaptive off`: your exact original values must return, including base quality, farclip, grass, weather and object values.
+- [ ] Tick "Use situation profiles instead of capital mode" in the WildCity settings (or run `/wildcity adaptive on`) outside a capital. Open the window with the "Open Adaptive Graphics window" button (or `/adaptive`). Check the Overview tab: hardware lines, profiles, status and drift check should show. Untick the checkbox (or run `/wildcity adaptive off`): your exact original values must return, including base quality, farclip, grass, weather and object values.
 - [ ] With adaptive on, enter Stormwind. `/wildcity status` should show adaptive graphics on: Major City. Check that Spy pauses and that grass and draw distance are lower. Leave the city: the Open World profile applies and Spy resumes (adaptive mode keeps the world profile, unlike capital mode).
 - [ ] Run `/wildcity debug` in adaptive mode: the line `adaptive enabled=true ... situation=... profile=... step=... standalone=false` must appear.
 - [ ] Enter a dungeon, a raid and a battleground (or `/wildcity adaptive apply dungeon|raid|pvp`). Check that the matching profile applies and that Spy is running there (only Major City pauses Spy).
@@ -146,7 +149,7 @@ luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua WildCity/AdaptiveCore.lua 
 lua5.1 tests/run.lua
 ```
 
-The suite runs 32 tests against a fake game client. It covers enter/leave restore, linked CVars rewritten by the graphics sliders, ForeverVisuals compatibility, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings (including that `Bindings.xml` is not listed in the TOC and the `WILDCITY` header is set on one binding only), options controls, and Adaptive Graphics: on/off mode hand-off, situation profiles per zone and instance, Spy pause and handoff in Major City, combat queue, ForeverVisuals Protect Values on/off, hardware detection and profile levels, live FPS step-down and decision logic, legacy data copy, standalone-addon conflict, and the adaptive window opening while on and off.
+The suite runs 32 tests against a fake game client. It covers enter/leave restore, linked CVars rewritten by the graphics sliders, ForeverVisuals compatibility, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings (including that `Bindings.xml` is not listed in the TOC and the `WILDCITY` header is set on one binding only), options controls (checkboxes, sliders, zone buttons, low mode, normal graphics preview, debug report and setup wizard buttons), and Adaptive Graphics: on/off mode hand-off, situation profiles per zone and instance, Spy pause and handoff in Major City, combat queue, ForeverVisuals Protect Values on/off, hardware detection and profile levels, live FPS step-down and decision logic, legacy data copy, standalone-addon conflict, and the adaptive window opening while on and off.
 
 ## Known untested items
 
