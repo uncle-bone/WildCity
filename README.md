@@ -1,14 +1,14 @@
 # WildCity
 
-> **[Download WildCity 1.2.1 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.2.1/WildCity-1.2.1.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.1))
+> **[Download WildCity 1.2.2 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.2.2/WildCity-1.2.2.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.2))
 
-**Latest stable release: WildCity 1.2.1 for World of Warcraft Forever (interface 16001, 16002).**
+**Latest stable release: WildCity 1.2.2 for World of Warcraft Forever (interface 16001, 16002).**
 The package contains one install folder, `WildCity`.
 
 WildCity is an edited copy of CityMode 1.0.0 by zeroge (diegodiaz1256, MIT).
 It lowers view distance, environment detail, ground clutter, particles and draw distance in capital cities, can pause Spy (the PvP addon that lists nearby enemy players), and restores your own settings when you leave. It waits for combat to end before it changes anything.
 
-Version 1.2.1 makes every main setting clickable in the WildCity settings panel: low mode, temporary normal graphics, the debug report and the Adaptive Graphics setup wizard. You no longer need slash commands for these.
+Version 1.2.2 fixes Adaptive Graphics live tuning. It now steps whole quality levels and learns the FPS your PC can hold, so it stops chasing an unreachable target. Version 1.2.1 made every main setting clickable in the WildCity settings panel: low mode, temporary normal graphics, the debug report and the Adaptive Graphics setup wizard.
 
 Version 1.2.0 added **optional Adaptive Graphics**, merged from WoW Forever Adaptive Graphics 1.0.4 with the author's permission. It is **off by default**: capital mode works exactly as before until you tick "Use situation profiles instead of capital mode" in the WildCity settings, or run `/wildcity adaptive on`.
 
@@ -16,12 +16,20 @@ Version 1.2.0 added **optional Adaptive Graphics**, merged from WoW Forever Adap
 
 Install the `WildCity` folder from the ZIP into your `Interface/AddOns` folder. Do not install the ZIP file itself.
 
-- [WildCity 1.2.1](https://github.com/uncle-bone/WildCity/releases/download/v1.2.1/WildCity-1.2.1.zip)
-- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.1)
+- [WildCity 1.2.2](https://github.com/uncle-bone/WildCity/releases/download/v1.2.2/WildCity-1.2.2.zip)
+- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.2)
 
 If you used CityMode or ModoCiudad, remove the old addon folder before you install WildCity. If both are loaded, WildCity turns itself off with a warning. If the separate WoW Forever Adaptive Graphics addon is loaded, WildCity's adaptive mode stays off until you remove it.
 
 Open the settings with `/wildcity`, `/wc`, or Game Menu → Options → AddOns → **WildCity**. See [WildCity/README.md](WildCity/README.md) for the full settings, command and key binding list.
+
+## What's new in 1.2.2
+
+- **Adaptive mode now changes whole quality levels**: one step down lowers the base quality preset and every managed setting together. A step that raised FPS before is kept. The old tuning changed only five separate groups of settings and could report "CPU-limited" after one noisy try.
+- **Realistic FPS target**: when a lower level does not raise FPS, the step is reverted and the target for that situation is lowered to 95% of the FPS your PC holds. For example, a PC that holds 58 FPS gets a 55 FPS target instead of chasing 63 FPS forever.
+- **No more flapping**: while a situation is CPU-limited, adaptive holds its current level. It does not keep lowering and raising the same settings. Use "Reset Adaptive learning" (or `/adaptive live reset`) to try again.
+- **Old learning is cleared once**: the CPU-limited flags and targets saved by 1.2.1 are cleared on update so the new tuning starts clean.
+- **Clearer status**: the Overview tab, Profiles tab and Compare tab show the level, the learned target and why settings are held.
 
 ## What's new in 1.2.1
 
@@ -34,7 +42,7 @@ Open the settings with `/wildcity`, `/wc`, or Game Menu → Options → AddOns �
 
 - **Hardware scan and six situation profiles**: Open World, Major City, Dungeon / M+, Raid, PvP / Battleground and Screenshot / Max. Each profile is built from your graphics card, screen size and memory, and is set as high as your hardware allows.
 - **Automatic switching** when you change zone or enter an instance. Changes never run during combat; a pending change waits until combat ends.
-- **Live FPS fine-tuning**: one step down after sustained low FPS, one step back up after sustained headroom, never above the profile. A step that does not help is reverted and marked CPU-limited for that situation.
+- **Live FPS fine-tuning**: one whole quality level down after sustained low FPS, one level back up after sustained headroom, never above the profile. A step that does not help is reverted, settings are held, and that situation's FPS target is lowered to what the PC can hold.
 - **Window** (`/adaptive`, `/adgfx`, or the Options button): Overview, Profiles, Tune, Compare, Benchmark, Restore, Effective values and Log tabs. A setup wizard opens on demand.
 - **Settings and commands**: `/wildcity adaptive on | off | window`, plus `/wildcity adaptive bench [seconds] | apply [situation] | restore | wizard | live [on|off|reset] | auto [on|off] | minimap`.
 
@@ -91,7 +99,7 @@ Key bindings: Game Menu → Options → Key Bindings → **WildCity**.
 
 ## Notes
 
-- Automated checks: 32 Lua 5.1 tests pass outside the game; package ZIP tests pass.
+- Automated checks: 33 Lua 5.1 tests pass outside the game; package ZIP tests pass.
 - Live in-game behavior has **not** been tested yet. Use [TESTING.md](TESTING.md) for the manual checklist and benchmark method, and run `/wildcity debug` for bug reports.
 - CityMode is MIT licensed, Copyright (c) 2026 diegodiaz1256. See [WildCity/LICENSE](WildCity/LICENSE).
 - Adaptive Graphics code is merged from **WoW Forever Adaptive Graphics 1.0.4** and used with the author's permission. WildCity's changes to that code are listed above.

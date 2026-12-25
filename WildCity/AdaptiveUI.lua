@@ -501,7 +501,9 @@ function UI.RefreshProfiles()
         if sit.id == "screenshot" then
             row.meta:SetText(string.format("Level %d/10  -  cap %d FPS  -  no FPS target%s", pr.level, pr.cap, custom))
         else
-            row.meta:SetText(string.format("Level %d/10  -  cap %d  -  target %d FPS%s", pr.level, pr.cap, pr.target, custom))
+            local target = (FT.AdaptTarget and FT.AdaptTarget(sit.id)) or pr.target
+            local auto = target < pr.target and ("  (auto target " .. target .. " FPS)") or ""
+            row.meta:SetText(string.format("Level %d/10  -  cap %d  -  target %d FPS%s%s", pr.level, pr.cap, pr.target, auto, custom))
         end
         row.desc:SetText(sit.desc)
         if sit.id == "screenshot" then row.down:Disable(); row.up:Disable() else row.down:Enable(); row.up:Enable() end
@@ -608,7 +610,10 @@ function UI.RefreshCompare()
         if r.drift then drift = drift + 1 end
     end
     local st = FT.adapt
-    local stepNote = (active and st and st.sit == id and (st.depth or 0) > 0) and (" Adaptive step " .. st.depth .. "/" .. FT.ADAPT.maxDepth .. " is included in Expected (gold = differs from the profile).") or ""
+    local stepNote = ""
+    if active and st and st.sit == id and (st.depth or 0) > 0 and FT.profiles[id] then
+        stepNote = " Adaptive level " .. (FT.profiles[id].level - st.depth) .. "/10 (" .. st.depth .. " level(s) below the profile) is included in Expected (gold = differs from the profile)."
+    end
     if active then
         UI.cmpSummary:SetText(drift == 0 and (GREEN .. "Live settings match what is expected for " .. sitName(id) .. "." .. R .. stepNote)
             or (ORANGE .. drift .. " setting(s) differ from what is expected for " .. sitName(id) .. " (orange)." .. R .. stepNote))
@@ -934,7 +939,8 @@ function UI.WizardPage(n)
         local lines = { "Each profile pushes visuals as high as your hardware allows while holding a smooth frame rate. Heavier situations trade a little detail for steadier frames.\n" }
         for _, sit in ipairs(FT.SITUATIONS) do
             local pr = FT.profiles[sit.id]
-            lines[#lines + 1] = string.format("%s%s%s  -  level %d/10%s", GOLD, sit.name, R, pr.level, sit.id == "screenshot" and "" or ("  -  target " .. pr.target .. " FPS"))
+            local tgt = (FT.AdaptTarget and FT.AdaptTarget(sit.id)) or pr.target
+            lines[#lines + 1] = string.format("%s%s%s  -  level %d/10%s", GOLD, sit.name, R, pr.level, sit.id == "screenshot" and "" or ("  -  target " .. tgt .. " FPS" .. (tgt < pr.target and (" (auto; profile target " .. pr.target .. ")") or "")))
             lines[#lines + 1] = GREY .. "   " .. sit.desc .. R
         end
         w.body:SetText(table.concat(lines, "\n"))

@@ -1,10 +1,11 @@
 -- WildCity Adaptive Graphics - Adaptive mode (from WoW Forever Adaptive Graphics 1.0.4, used with permission)
--- Samples the frame rate once a second and fine-tunes the heaviest settings of the ACTIVE
--- situation profile: one notch down after sustained low FPS, one notch back up after sustained
--- headroom. Never above the profile, never in combat (queued), never while loading, flying,
--- on a flight path, just after a zone change, or while the game is in the background.
--- Every step down is a probe: if it does not raise FPS meaningfully the situation is CPU-limited,
--- the step is reverted and no further graphics steps are taken there.
+-- Samples the frame rate once a second and fine-tunes the ACTIVE situation profile one whole
+-- quality level at a time: one level down after sustained low FPS, one level back up after
+-- sustained headroom. Never above the profile, never in combat (queued), never while loading,
+-- flying, on a flight path, just after a zone change, or while the game is in the background.
+-- Every step down is a probe: if it does not raise FPS meaningfully, the situation is CPU-limited.
+-- The step is reverted, settings are held, and the FPS target for that situation is lowered to
+-- what the PC can actually hold, so Adaptive does not chase an unreachable target.
 
 local ADDON_NAME, ns = ...
 local FT = ns.FT
@@ -13,15 +14,6 @@ if not FT then return end
 local GREY = "|cffa0a0a0"
 local GOLD = "|cffe6b422"
 local R = "|r"
-
--- Order in which settings give way (one notch each, heaviest first).
-FT.ADAPT_GROUPS = {
-    { id = "shadow",   name = "Shadows",           keys = { "graphicsShadowQuality" } },
-    { id = "clutter",  name = "Ground clutter",    keys = { "groundEffectDensity", "groundEffectDist", "groundEffectFade", "graphicsGroundClutter" } },
-    { id = "view",     name = "View distance",     keys = { "graphicsViewDistance", "terrainLodDist" } },
-    { id = "ssao",     name = "Ambient occlusion", keys = { "graphicsSSAO" } },
-    { id = "particle", name = "Particles",         keys = { "graphicsParticleDensity" } },
-}
 
 FT.ADAPT = {
     sampleSec       = 1,     -- one FPS sample per second
@@ -34,8 +26,8 @@ FT.ADAPT = {
     cooldown        = 45,    -- seconds after any change (or profile apply) before judging again
     flipWindow      = 120,   -- a step down this soon after a step up ...
     flipLock        = 300,   -- ... blocks further step-ups for this long
-    rounds          = 1,     -- each group can drop at most this many notches (so at most 5 steps in total)
-    maxDownPerVisit = 3,     -- step-downs allowed between zone changes
+    maxDown         = 4,     -- whole levels Adaptive may lower below the profile
+    maxDownPerVisit = 2,     -- step-downs allowed between zone changes
     zoneIgnore      = 15,    -- seconds ignored after a zone change, loading screen or profile apply
     settleSec       = 6,     -- after a step, wait this long ...
     probeWindow     = 20,    -- ... then measure this long to see whether the step helped
@@ -43,45 +35,44 @@ FT.ADAPT = {
     gapSec          = 2.5,   -- a gap this long between samples (pause, alt-tab, hitch) restarts the window
     bgTol           = 2,     -- FPS within this of the background cap, held steady, means "game in background"
 }
-FT.ADAPT.maxDepth = #FT.ADAPT_GROUPS * FT.ADAPT.rounds
+FT.ADAPT.maxDepth = FT.ADAPT.maxDown
 
 -------------------------------------------------------------------------------
 -- Pure logic (testable)
 -------------------------------------------------------------------------------
--- Values for the adaptive keys at a given depth. Never above the profile's own values.
+-- Values for the profile at a number of whole levels below it. The frame controls and the
+-- player's custom values for this situation always stay as they are.
 function FT.AdaptValues(profile, depth, hw)
-    local groups = FT.ADAPT_GROUPS
-    local notches = {}
-    for i = 1, depth do
-        local g = groups[((i - 1) % #groups) + 1]
-        notches[g.id] = (notches[g.id] or 0) + 1
-    end
+    depth = math.max(0, tonumber(depth) or 0)
+    local lv = FT.LevelValues(profile.level - depth, hw, profile.id)
     local out = {}
-    for _, g in ipairs(groups) do
-        local n = notches[g.id] or 0
-        local lv = n > 0 and FT.LevelValues(profile.level - n, hw, profile.id) or nil
-        for _, k in ipairs(g.keys) do
-            local pv = tonumber(profile.values[k])
-            if pv and not (FT.IsIgnored and FT.IsIgnored(k)) then
-                local v = lv and tonumber(lv[k])
-                out[k] = (v and v < pv) and v or pv
-            end
-        end
+    for _, c in ipairs(FT.CVARS) do
+        local k = c.key
+        local v = lv[k]
+        if v == nil then v = profile.values[k] end
+        if v ~= nil and not FT.IsIgnored(k) then out[k] = v end
+    end
+    for _, k in ipairs({ "useTargetFPS", "useMaxFPS", "maxFPS", "vsync" }) do
+        if profile.values[k] ~= nil then out[k] = profile.values[k] end
+    end
+    local custom = FT.db and FT.db.custom and FT.db.custom[profile.id]
+    if type(custom) == "table" then
+        for k, val in pairs(custom) do if not FT.IsIgnored(k) then out[k] = val end end
     end
     return out
 end
 
 local function changedKeys(a, b)
     local changed = {}
-    for _, g in ipairs(FT.ADAPT_GROUPS) do
-        for _, k in ipairs(g.keys) do
-            if a[k] ~= nil and not FT.Same(a[k], b[k]) then changed[#changed + 1] = k end
-        end
+    for _, c in ipairs(FT.CVARS) do
+        local k = c.key
+        if a[k] ~= nil and not FT.Same(a[k], b[k]) then changed[#changed + 1] = k end
     end
     return changed
 end
 
--- Next depth in a direction (+1 = lower quality, -1 = back toward the profile) that changes something.
+-- Next depth in a direction (+1 = one level lower, -1 = one level back toward the profile)
+-- that changes something.
 function FT.AdaptNext(profile, depth, dir, hw)
     local cur = FT.AdaptValues(profile, depth, hw)
     local d = depth
@@ -155,23 +146,25 @@ local function now()
 end
 FT.AdaptNow = now
 
-local function groupNames(keys)
-    local names, seen = {}, {}
-    for _, k in ipairs(keys) do
-        local nm = k
-        for _, g in ipairs(FT.ADAPT_GROUPS) do for _, gk in ipairs(g.keys) do if gk == k then nm = g.name end end end
-        if not seen[nm] then seen[nm] = true; names[#names + 1] = nm end
-    end
-    return table.concat(names, ", ")
+local function sitName(id)
+    local s = id and FT.SIT_BY_ID[id]
+    return s and s.name or tostring(id)
+end
+
+-- FPS target for a situation: the profile target, or the lower target learned when the PC
+-- could not reach it (CPU-limited).
+function FT.AdaptTarget(id)
+    local db = FT.db
+    if not (db and id) then return nil end
+    local p = FT.profiles and FT.profiles[id]
+    if not p then return nil end
+    local t = db.adaptTargets and tonumber(db.adaptTargets[id])
+    if t and t > 0 and t < p.target then return math.floor(t) end
+    return p.target
 end
 
 local function persist()
     if FT.db then FT.db.adapt = { sit = st.sit, depth = st.depth } end
-end
-
-local function sitName(id)
-    local s = id and FT.SIT_BY_ID[id]
-    return s and s.name or tostring(id)
 end
 
 local function adjustedOf(id)
@@ -203,7 +196,7 @@ function FT.AdaptiveOnProfileApplied(id, t, quiet)
     st.lastMsg = nil
     persist()
     if not quiet and prev > 0 then
-        FT.Log("Adaptive: new profile applied, step reset to 0 (was step " .. prev .. "/" .. FT.ADAPT.maxDepth .. ").", "detail")
+        FT.Log("Adaptive: new profile applied, level reset to the profile (was " .. prev .. " level(s) below).", "detail")
     end
 end
 
@@ -213,13 +206,17 @@ function FT.AdaptiveOnRestore()
 end
 
 function FT.AdaptResetLearning()
-    if FT.db then FT.db.cpuLimited = {} end
+    if FT.db then
+        FT.db.cpuLimited = {}
+        FT.db.adaptTargets = {}
+    end
     st.samples = {}; st.probe = nil
-    FT.Log("Adaptive learning reset: CPU-limited flags cleared. Adaptive may lower settings again if FPS stays below target.", "user")
+    st.lastChange = now()
+    FT.Log("Adaptive learning reset: CPU-limited flags and lowered FPS targets cleared. Adaptive may lower or raise whole levels again.", "user")
     if FT.UI and FT.UI.Refresh then FT.UI.Refresh() end
 end
 
--- Move to an exact depth (down = lower quality, up = toward the profile). why = "step" | "revert".
+-- Move to an exact depth (down = lower level, up = toward the profile). why = "step" | "revert".
 local function stepTo(target, dir, t, why, avgBefore)
     local db = FT.db
     local id = db and db.activeSituation
@@ -254,22 +251,23 @@ local function stepTo(target, dir, t, why, avgBefore)
             for k, a in pairs(res.adjusted) do lastNow.adjusted[k] = a.got end
             if lastNow.readback then for k in pairs(apply) do lastNow.readback[k] = FT.GetCVar(k) end end
         end
-        local k1 = changed[1]
-        local what = groupNames(changed) .. " " .. tostring(cur[k1]) .. " -> " .. tostring(vals[k1])
+        local toLevel = p.level - target
         if why == "revert" then
             st.sum.reverts = st.sum.reverts + 1
-            st.lastMsg = "reverted " .. what
+            st.lastMsg = "reverted to level " .. toLevel .. "/10"
         elseif dir == "down" then
             st.visitDowns = st.visitDowns + 1
             st.sum.downs = st.sum.downs + 1
-            st.probe = { start = tn, before = avgBefore or 0, from = from, to = target, sit = id, what = what }
-            st.lastMsg = "lowered " .. what
-            FT.Log(string.format("Adaptive step %d/%d: FPS %d is below the %d target, lowered %s.", target, FT.ADAPT.maxDepth,
-                math.floor((avgBefore or 0) + 0.5), p.target, what), "detail")
+            st.probe = { start = tn, before = avgBefore or 0, from = from, to = target, sit = id,
+                fromLevel = p.level - from, toLevel = toLevel }
+            st.lastMsg = "lowered to level " .. toLevel .. "/10"
+            FT.Log(string.format("Adaptive: FPS %d is below the %d target. Stepped down from level %d to level %d/10.",
+                math.floor((avgBefore or 0) + 0.5), FT.AdaptTarget(id) or p.target, p.level - from, toLevel), "detail")
         else
             st.sum.ups = st.sum.ups + 1
-            st.lastMsg = "raised " .. what
-            FT.Log(string.format("Adaptive step %d/%d: steady headroom over the %d target, raised %s.", target, FT.ADAPT.maxDepth, p.target, what), "detail")
+            st.lastMsg = "raised to level " .. toLevel .. "/10"
+            FT.Log(string.format("Adaptive: steady headroom over the %d target. Stepped up to level %d/10.",
+                FT.AdaptTarget(id) or p.target, toLevel), "detail")
         end
         if FT.UI and FT.UI.Refresh then FT.UI.Refresh() end
     end)
@@ -292,13 +290,22 @@ local function evaluateProbe(t)
     if gain < A.probeGain then
         local db = FT.db
         db.cpuLimited = db.cpuLimited or {}
-        db.cpuLimited[pr.sit] = { time = time and time() or 0, before = pr.before, after = after, gain = gain }
+        db.adaptTargets = db.adaptTargets or {}
+        local p = FT.profiles and FT.profiles[pr.sit]
+        local ceiling = math.max(pr.before or 0, after)
+        local newTarget = math.max(30, math.floor(ceiling * 0.95 + 0.5))
+        if p and newTarget >= p.target then newTarget = p.target end
+        if p then db.adaptTargets[pr.sit] = newTarget end
+        db.cpuLimited[pr.sit] = { time = time and time() or 0, before = pr.before, after = after, gain = gain,
+            level = pr.fromLevel, target = newTarget }
         st.sum.cpu = true
-        FT.Log(string.format("Adaptive: lowering %s changed FPS from %.0f to %.0f (%+.1f%%). That is not a graphics limit, so %s looks CPU-limited here. Step reverted; Adaptive will stop lowering settings for this situation.",
-            pr.what, pr.before, after, gain * 100, sitName(pr.sit)), "detail")
+        FT.Log(string.format("Adaptive: level %d -> %d changed FPS from %.0f to %.0f (%+.1f%%). Graphics are not the limit, so %s looks CPU-limited. Step reverted; settings stay at level %d/10 and the target is now %d FPS. Use Reset Adaptive learning to try again.",
+            pr.fromLevel, pr.toLevel, pr.before, after, gain * 100, sitName(pr.sit), pr.fromLevel,
+            (FT.AdaptTarget(pr.sit) or newTarget)), "detail")
         stepTo(pr.from, "up", t, "revert")
     else
-        FT.Log(string.format("Adaptive: the step helped (%.0f -> %.0f FPS, %+.1f%%).", pr.before, after, gain * 100), "detail")
+        FT.Log(string.format("Adaptive: the step helped (%.0f -> %.0f FPS, %+.1f%%). Level %d/10 now.",
+            pr.before, after, gain * 100, pr.toLevel), "detail")
     end
 end
 
@@ -357,7 +364,7 @@ function FT.AdaptTick(t, fps)
             for d = 0, A.maxDepth do if liveMatchesDepth(p, d) then found = d; break end end
             if found then
                 st.depth = found; st.foreign = false; persist()
-                FT.Log("Adaptive: step counter synced to " .. found .. " to match the live settings.", "detail")
+                FT.Log("Adaptive: level synced to match the live settings (" .. found .. " level(s) below the profile).", "detail")
             elseif not st.foreign then
                 st.foreign = true
                 FT.Log("Adaptive paused: live graphics settings no longer match the profile (changed in Options or by the game). Re-apply a profile to resume.", "detail")
@@ -378,12 +385,13 @@ function FT.AdaptTick(t, fps)
     if st.probe then evaluateProbe(t); if st.probe then return end end
     if st.pending then return end
 
-    local dir, reason, avg = FT.AdaptDecide(st, t, p.target)
+    -- CPU-limited: settings were proven not to be the cause. Hold the current level.
+    if db.cpuLimited and db.cpuLimited[id] then st.sum.cpu = true; return end
+
+    local dir, reason, avg = FT.AdaptDecide(st, t, FT.AdaptTarget(id) or p.target)
     if not dir then return end
-    local limited = db.cpuLimited and db.cpuLimited[id]
     local target
     if dir == "down" then
-        if limited then st.sum.cpu = true; return end
         if st.visitDowns >= A.maxDownPerVisit then return end
         target = FT.AdaptNext(p, st.depth, 1, FT.hw)
     else
@@ -404,7 +412,6 @@ function FT.AdaptiveOnCombatEnd()
     local db = FT.db
     if not (db and db.adaptive) or not db.activeSituation then return end
     st.samples = {}
-    -- re-check that the queued step still makes sense
     if pd.dir == "down" and db.cpuLimited and db.cpuLimited[db.activeSituation] and pd.why ~= "revert" then return end
     stepTo(pd.target, pd.dir, now(), pd.why, pd.avg)
 end
@@ -417,9 +424,9 @@ function FT.AdaptSummaryText()
     local txt
     if p then
         if st.depth > 0 then
-            txt = string.format("Adaptive: %s tuned %d -> %.1f", sitName(st.sit), p.level, p.level - st.depth / #FT.ADAPT_GROUPS)
+            txt = string.format("Adaptive: %s at level %d/10 (from %d)", sitName(st.sit), p.level - st.depth, p.level)
         else
-            txt = string.format("Adaptive: %s kept at %d", sitName(st.sit), p.level)
+            txt = string.format("Adaptive: %s kept at level %d", sitName(st.sit), p.level)
         end
     else
         txt = "Adaptive: tuned"
@@ -434,7 +441,7 @@ function FT.SetAdaptive(on)
     db.adaptive = on and true or false
     st.samples = {}; st.pending = nil; st.lastChange = now()
     if on then
-        FT.Log("Adaptive mode on. It fine-tunes the active profile from live FPS: never above the profile, never in combat, never while loading or in flight.", "user")
+        FT.Log("Adaptive mode on. It fine-tunes the active profile from live FPS in whole levels: never above the profile, never in combat, never while loading or in flight.", "user")
     else
         FT.Log("Adaptive mode off." .. (st.depth > 0 and " Current settings stay until you re-apply a profile." or ""), "user")
     end
@@ -449,12 +456,28 @@ function FT.AdaptiveStatusLine()
     local id = db.activeSituation
     if not id then return line .. "waiting for a profile" end
     if id == "screenshot" then return line .. "paused for Screenshot / Max" end
+    local p = FT.profiles and FT.profiles[id]
+    local depth = (st.sit == id) and (st.depth or 0) or 0
+    local target = FT.AdaptTarget and FT.AdaptTarget(id) or (p and p.target)
     local limited = db.cpuLimited and db.cpuLimited[id]
-    line = line .. (st.depth == 0 and "at full profile" or ("step " .. st.depth .. "/" .. FT.ADAPT.maxDepth .. " below profile"))
-    if limited then line = line .. "\n  CPU-limited here: graphics changes did not raise FPS, so no more are made" end
+    if p then
+        local state = "at level " .. p.level .. "/10"
+        if depth > 0 then
+            state = "level " .. (p.level - depth) .. "/10, " .. depth .. " below the profile"
+        end
+        line = line .. (target and (state .. ", target " .. target .. " FPS") or state)
+        if limited and target and target < p.target then
+            line = line .. " (profile target " .. p.target .. ")"
+        end
+    else
+        line = line .. "at full profile"
+    end
+    if limited then
+        line = line .. "\n  CPU-limited here: slowing graphics down did not raise FPS, so settings are held"
+    end
     if st.foreign then line = line .. "\n  paused: settings were changed outside the addon"
-    elseif st.pauseReason then line = line .. "\n  paused: " .. st.pauseReason end
-    if st.probe then line = line .. "\n  checking whether the last step helped" end
+    elseif st.pauseReason and not limited then line = line .. "\n  paused: " .. st.pauseReason end
+    if st.probe then line = line .. "\n  checking whether the last level change helped" end
     if st.pending then line = line .. "\n  change queued until combat ends" end
     if st.lastMsg then line = line .. "\n  last: " .. st.lastMsg end
     return line
@@ -465,8 +488,10 @@ function FT.AdaptiveInit()
     local db = FT.db
     if not db then return end
     db.cpuLimited = db.cpuLimited or {}
+    db.adaptTargets = db.adaptTargets or {}
     if type(db.adapt) == "table" and db.adapt.sit and db.adapt.sit == db.activeSituation then
-        st.sit = db.adapt.sit; st.depth = tonumber(db.adapt.depth) or 0
+        st.sit = db.adapt.sit
+        st.depth = math.min(tonumber(db.adapt.depth) or 0, FT.ADAPT.maxDepth)
     else
         st.sit = nil; st.depth = 0
     end

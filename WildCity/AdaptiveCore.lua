@@ -10,7 +10,7 @@ local FT = {}
 ns.FT = FT
 
 FT.NAME = "WildCity Adaptive Graphics"
-FT.VERSION = "1.2.1"
+FT.VERSION = "1.2.2"
 FT.PREFIX = "|cff66ccffWildCity|r"
 local GOLD = "|cffe6b422"
 local R = "|r"
@@ -657,6 +657,14 @@ function FT.InitDB()
     db.benchRuns = db.benchRuns or {}
     db.snapshots = db.snapshots or {}
     db.adjusted = db.adjusted or {}
+    -- Adaptive learning from version 1.2.1 and older used single-setting steps and could mark a
+    -- situation CPU-limited by mistake. Start fresh with the whole-level learning.
+    if db.cpuLimitedVersion ~= 2 then
+        db.cpuLimited = {}
+        db.adaptTargets = {}
+        db.cpuLimitedVersion = 2
+    end
+    db.adaptTargets = db.adaptTargets or {}
     db.minimap = db.minimap or { angle = 215, hide = true }
     if db.autoSwitch == nil then db.autoSwitch = true end
     if db.notify == nil then db.notify = true end
