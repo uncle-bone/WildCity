@@ -715,7 +715,7 @@ test("debug report prints version, state, zone, Spy, CVars and extras even with 
     run(mock, "debug")
     truthy(#mock.prints > before, "debug printed with chat off")
     local text = mock:Chat()
-    contains(text, "version=1.1.3", "debug version")
+    contains(text, "version=1.2.0", "debug version")
     contains(text, "enabled=true active=true lowMode=false preview=false conflict=none pending=false", "debug state")
     contains(text, 'zone="Stormwind City" map=1453 subzone="Trade District" trigger=capital fps=47', "debug zone")
     contains(text, "spy loaded=true enabled=false paused=true", "debug spy")
@@ -835,7 +835,7 @@ test("key binding labels, automatic Bindings.xml and TOC entries are present", f
     local f = assert(io.open(root .. "/WildCity/WildCity.toc", "rb"))
     local toc = f:read("*a")
     f:close()
-    contains(toc, "## Version: 1.1.3", "TOC version")
+    contains(toc, "## Version: 1.2.0", "TOC version")
     contains(toc, "WildCity.lua", "TOC WildCity.lua")
     contains(toc, "Options.lua", "TOC Options.lua")
     -- WoW loads Bindings.xml automatically. Listing it in the TOC loads it twice and prints XML warnings.
@@ -850,7 +850,341 @@ test("key binding labels, automatic Bindings.xml and TOC entries are present", f
     eq(headerCount, 1, "WILDCITY header declared once")
     eq(mock.env.SLASH_WILDCITY1, "/wildcity", "slash /wildcity")
     eq(mock.env.SLASH_WILDCITY2, "/wc", "slash /wc")
-    eq(ns.version(), "1.1.3", "version metadata")
+    eq(ns.version(), "1.2.0", "version metadata")
+end)
+
+-- 16. Adaptive Graphics (merged from WoW Forever Adaptive Graphics).
+test("adaptive graphics turns on, applies profiles per zone, pauses Spy in city, and restores originals on off", function()
+    local mock, ns = newAddon({ map = 1429, zone = "Elwynn Forest" })
+    local FT = ns.FT
+    eq(ns.db().adaptive.enabled, false, "adaptive off by default")
+    assertAllNormal(mock)
+    run(mock, "adaptive on")
+    eq(ns.db().adaptive.enabled, true, "adaptive on")
+    eq(ns.active, false, "capital mode not active")
+    eq(FT.db.activeSituation, "world", "world profile applied")
+    eq(FT.currentSituation, "world", "current situation")
+    local world, city = FT.profiles.world, FT.profiles.city
+    eq(world.level, 6, "world level from original quality")
+    eq(mock.cvars.graphicsViewDistance, tostring(world.values.graphicsViewDistance), "world view distance")
+    eq(mock.cvars.farclip, tostring(world.values.farclip), "world farclip")
+    eq(mock.cvars.graphicsQuality, "5", "base preset applied")
+    eq(FT.db.original.graphicsViewDistance, "7", "original view saved")
+    eq(FT.db.original.weatherDensity, "2", "original weather saved")
+    eq(FT.db.original.farclip, "9000", "original farclip saved")
+    eq(mock.spy.db.profile.Enabled, true, "Spy stays on in open world")
+    contains(mock:Chat(), "Open World profile on (level 6)", "apply summary message")
+    local appliedLogged = false
+    for _, e in ipairs(FT.db.log) do if e.m:find("Applied", 1, true) then appliedLogged = true end end
+    truthy(appliedLogged, "detailed apply message in the log")
+    -- Turning adaptive on does not repeat the capital-mode engine.
+    eq(ns.db().saved, nil, "no capital-mode saved values")
+
+    go(mock, 1453, "Stormwind City")
+    eq(FT.db.activeSituation, "city", "city profile applied")
+    eq(city.level, 5, "city one step below world")
+    eq(mock.cvars.graphicsViewDistance, tostring(city.values.graphicsViewDistance), "city view distance")
+    eq(mock.cvars.farclip, tostring(city.values.farclip), "city farclip")
+    eq(mock.cvars.groundEffectDensity, tostring(city.values.groundEffectDensity), "city grass value")
+    eq(mock.spy.db.profile.Enabled, false, "Spy paused in city situation")
+    eq(ns.db().spyPaused, true, "Spy paused flag")
+    eq(#mock.spy.calls, 1, "one Spy pause call")
+
+    run(mock, "low")
+    contains(mock:LastPrint(), "Adaptive graphics is on", "low mode blocked while adaptive is on")
+    run(mock, "normal")
+    contains(mock:LastPrint(), "Adaptive graphics is on", "preview blocked while adaptive is on")
+
+    go(mock, 1429, "Elwynn Forest")
+    eq(FT.db.activeSituation, "world", "back to world profile")
+    eq(mock.cvars.graphicsViewDistance, tostring(world.values.graphicsViewDistance), "world value back")
+    eq(mock.spy.db.profile.Enabled, true, "Spy resumed leaving city")
+    eq(ns.db().spyPaused, nil, "Spy pause flag cleared")
+
+    -- An extra zone added with /wildcity add counts as the Major City situation.
+    go(mock, 9999, "Gadgetzan")
+    run(mock, "add")
+    eq(FT.db.activeSituation, "city", "extra zone uses the city profile")
+    eq(mock.spy.db.profile.Enabled, false, "Spy paused in extra zone")
+    run(mock, "remove")
+    eq(FT.db.activeSituation, "world", "removing the extra zone returns to open world")
+
+    -- Turn adaptive off inside a capital: originals come back, then capital mode takes over.
+    go(mock, 1453, "Stormwind City")
+    eq(FT.db.activeSituation, "city", "city again")
+    run(mock, "adaptive off")
+    eq(ns.db().adaptive.enabled, false, "adaptive off")
+    eq(FT.db.activeSituation, nil, "no active situation")
+    eq(ns.active, true, "capital mode active after adaptive off in city")
+    eq(mock.cvars.graphicsViewDistance, "3", "capital city preset")
+    eq(mock.cvars.groundEffectDensity, "16", "capital mode city grass kept after the switch (no late restore overwrite)")
+    go(mock, 1429, "Elwynn Forest")
+    assertAllNormal(mock)
+    eq(mock.cvars.graphicsQuality, "5", "base quality restored")
+    eq(mock.spy.db.profile.Enabled, true, "Spy resumed at the end")
+end)
+
+test("adaptive graphics waits for combat and applies a queued manual profile afterwards", function()
+    local mock, ns = newAddon({ map = 1429, zone = "Elwynn Forest" })
+    local FT = ns.FT
+    run(mock, "adaptive on")
+    eq(FT.db.activeSituation, "world", "world active")
+    mock.inCombat = true
+    go(mock, 1453, "Stormwind City")
+    eq(FT.db.activeSituation, "world", "no change during combat")
+    eq(mock.cvars.graphicsViewDistance, tostring(FT.profiles.world.values.graphicsViewDistance), "world values held")
+    mock.inCombat = false
+    mock:Fire("PLAYER_REGEN_ENABLED")
+    eq(FT.db.activeSituation, "city", "city applied after combat")
+    eq(mock.spy.db.profile.Enabled, false, "Spy paused after combat")
+    eq(ns.db().spyPaused, true, "Spy paused flag")
+
+    -- Manual apply to raid is queued during combat and runs when combat ends.
+    mock.inCombat = true
+    run(mock, "adaptive apply raid")
+    eq(FT.db.activeSituation, "city", "manual apply waits in combat")
+    truthy(FT.pending ~= nil, "pending apply queued")
+    mock.inCombat = false
+    mock:Fire("PLAYER_REGEN_ENABLED")
+    eq(FT.db.activeSituation, "raid", "queued raid profile applied")
+    eq(mock.cvars.graphicsViewDistance, tostring(FT.profiles.raid.values.graphicsViewDistance), "raid values")
+    eq(mock.spy.db.profile.Enabled, true, "Spy resumed in raid")
+end)
+
+test("adaptive graphics respects ForeverVisuals Protect Values and keeps newer ForeverVisuals values on restore", function()
+    local addons = {
+        { name = "WildCity", title = "WildCity", loaded = true },
+        { name = "ForeverVisuals", title = "ForeverVisuals", loaded = true },
+    }
+    -- Protect Values off: adaptive writes the profile's own grass and object values.
+    local mock, ns = newAddon({
+        map = 1453, zone = "Stormwind City", addons = addons,
+        foreverVisualsDB = { reapply = false, values = {} },
+    })
+    local FT = ns.FT
+    run(mock, "adaptive on")
+    local city = FT.profiles.city
+    eq(mock.cvars.groundEffectDensity, tostring(city.values.groundEffectDensity), "Protect off: city grass value applied")
+    eq(mock.cvars.lodObjectCullSize, tostring(city.values.lodObjectCullSize), "Protect off: city object value applied")
+    go(mock, 1429, "Elwynn Forest")
+    run(mock, "adaptive off")
+    assertAllNormal(mock)
+    eq(mock.cvars.lodObjectFadeScale, "150", "Protect off: original object fade restored")
+    eq(mock.cvars.terrainLodDist, "700", "Protect off: original terrain detail restored")
+
+    -- Protect Values on: adaptive leaves grass, weather and object CVars to ForeverVisuals.
+    local mock2, ns2 = newAddon({
+        map = 1453, zone = "Stormwind City", addons = addons,
+        foreverVisualsDB = { reapply = true, values = { groundEffectDensity = 128 } },
+    })
+    local FT2 = ns2.FT
+    run(mock2, "adaptive on")
+    local city2 = FT2.profiles.city
+    truthy(city2.values.groundEffectDensity ~= tonumber(mock2.cvars.groundEffectDensity), "Protect on: engine side effect differs from the profile")
+    local wrote = false
+    for _, c in ipairs(mock2.setCvars) do
+        if c.name == "groundEffectDensity" and c.value == tostring(city2.values.groundEffectDensity) then wrote = true end
+    end
+    eq(wrote, false, "Protect on: profile grass value not written")
+    local exp = FT2.ExpectedValues("city")
+    eq(exp.groundEffectDensity, nil, "Protected CVar excluded from expected values")
+    local drift = FT2.CheckDrift()
+    eq(#drift, 0, "no drift reported for protected CVars")
+    -- ForeverVisuals re-applies its stored value, then the player picks a newer preset in the city.
+    mock2.cvars.groundEffectDensity = "128"
+    mock2.cvars.groundEffectDensity = "256"
+    mock2.cvars.weatherDensity = "3"
+    mock2.cvars.lodObjectCullSize = "8"
+    FT2.RestoreOriginalNow("your original settings")
+    eq(mock2.cvars.groundEffectDensity, "256", "newer ForeverVisuals grass kept")
+    eq(mock2.cvars.weatherDensity, "3", "newer ForeverVisuals weather kept")
+    eq(mock2.cvars.lodObjectCullSize, "8", "newer ForeverVisuals object detail kept")
+    eq(mock2.cvars.graphicsViewDistance, "7", "normal view distance restored")
+    eq(mock2.cvars.graphicsQuality, "5", "normal base quality restored")
+    eq(mock2.cvars.farclip, "9000", "normal farclip restored")
+    eq(mock2.spy.db.profile.Enabled, true, "Spy resumed")
+    eq(FT2.db.activeSituation, nil, "no active situation after restore")
+end)
+
+test("adaptive graphics detects hardware and builds situation profiles from it", function()
+    local mock, ns = newAddon({ map = 1429, zone = "Elwynn Forest" })
+    local env = mock.env
+    env.C_VideoOptions = {
+        GetGxAdapterInfo = function()
+            return {
+                { name = "Microsoft Basic Render Driver" },
+                { name = "NVIDIA GeForce RTX 4070 [2]" },
+            }
+        end,
+    }
+    env.GetPhysicalScreenSize = function() return 1920, 1080 end
+    env.GetMonitorCount = function() return 1 end
+    env.GetMonitorName = function() return "Test Monitor" end
+    local FT = ns.FT
+    eq(FT.ClassifyGPU("NVIDIA GeForce RTX 4070"), 4, "RTX 4070 tier")
+    eq(FT.ClassifyGPU("Intel UHD Graphics"), 0, "integrated tier")
+    eq(FT.ClassifyGPU(""), nil, "empty name")
+    run(mock, "adaptive on")
+    eq(FT.hw.gpu, "NVIDIA GeForce RTX 4070", "real GPU chosen, index stripped")
+    eq(FT.hw.tier, 4, "GPU tier")
+    eq(FT.hw.vramGB, 12, "VRAM from model table")
+    eq(FT.hw.width, 1920, "screen width")
+    eq(FT.baseLevel, 10, "base level from tier and small screen")
+    eq(FT.cap, 57, "frame cap is refresh minus 3")
+    eq(FT.profiles.world.level, 10, "world level")
+    eq(FT.profiles.city.level, 9, "city level")
+    eq(FT.profiles.raid.level, 8, "raid level")
+    eq(FT.profiles.pvp.level, 9, "pvp level")
+    eq(FT.profiles.screenshot.level, 10, "screenshot level")
+    eq(FT.profiles.world.values.maxFPS, 57, "frame cap in profile")
+    eq(FT.profiles.screenshot.values.maxFPS, 57, "screenshot cap")
+    eq(mock.cvars.graphicsViewDistance, tostring(FT.profiles.world.values.graphicsViewDistance), "world profile applied")
+    eq(FT.DetectSituation(), "world", "open world")
+    mock.inInstance = true; mock.instanceType = "party"
+    eq(FT.DetectSituation(), "dungeon", "dungeon detected")
+    mock.instanceType = "raid"
+    eq(FT.DetectSituation(), "raid", "raid detected")
+    mock.instanceType = "pvp"
+    eq(FT.DetectSituation(), "pvp", "pvp detected")
+end)
+
+test("adaptive live mode steps down on sustained low FPS and never below the profile on its own", function()
+    local mock, ns = newAddon({ map = 1429, zone = "Elwynn Forest" })
+    local FT = ns.FT
+    run(mock, "adaptive on")
+    local st = FT.adapt
+    local p = FT.profiles.world
+    local t = FT.AdaptNow() + 60  -- after the ignore and cooldown windows
+    local changed = false
+    for i = 0, 26 do
+        FT.AdaptTick(t + i, 40)
+        if st.depth > 0 then changed = true; break end
+    end
+    truthy(changed, "adaptive stepped down after sustained low FPS")
+    truthy(st.depth >= 1, "depth increased")
+    local lowered = false
+    for _, c in ipairs(FT.CVARS) do
+        local prof = p.values[c.key]
+        local live = mock.cvars[c.key]
+        if prof and live and tonumber(live) and tonumber(prof) and tonumber(live) < tonumber(prof) then lowered = true end
+    end
+    truthy(lowered, "a CVar was lowered below the profile")
+    -- Pure decision logic: partial windows and zero targets never act.
+    eq(FT.AdaptDecide({ samples = {}, depth = 0 }, t, p.target), nil, "no decision without samples")
+    eq(FT.AdaptDecide({ samples = { { t = 0, fps = 10 } }, depth = 0 }, 100, 60), nil, "no decision with a partial window")
+    local low = {}
+    for i = 0, 25 do low[#low + 1] = { t = 100 + i, fps = 30 } end
+    eq(FT.AdaptDecide({ samples = low, depth = 0 }, 130, 60), "down", "low samples step down")
+    local high = {}
+    for i = 0, 45 do high[#high + 1] = { t = 100 + i, fps = 100 } end
+    local d2, _, avg = FT.AdaptDecide({ samples = high, depth = 1 }, 150, 60)
+    eq(d2, "up", "high samples step up")
+    truthy(avg and avg > 60, "average reported")
+    -- With adaptive mode turned off, samples do nothing.
+    run(mock, "adaptive live off")
+    local depth = st.depth
+    for i = 0, 60 do FT.AdaptTick(t + 1000 + i, 10) end
+    eq(st.depth, depth, "no steps while live mode is off")
+end)
+
+test("adaptive graphics copies settings from a separate install and refuses to run beside it", function()
+    local mock0, ns0 = newAddon({
+        addons = {
+            { name = "WildCity", title = "WildCity", loaded = true },
+            { name = "WoWForeverAdaptiveGraphics", title = "WoW Forever Adaptive Graphics", loaded = true },
+        },
+    })
+    run(mock0, "adaptive on")
+    eq(ns0.db().adaptive.enabled, false, "adaptive refused beside standalone addon")
+    contains(mock0:LastPrint(), "also loaded", "standalone conflict message")
+
+    local legacy = {
+        autoSwitch = false,
+        levelOffsets = { city = 2 },
+        wizardDone = true,
+        snapshots = {},
+    }
+    local mock, ns = newAddon({ map = 1429, zone = "Elwynn Forest", wfAdaptiveGraphicsDB = legacy })
+    local d = ns.db()
+    eq(d.adaptive.autoSwitch, false, "legacy autoSwitch copied")
+    eq(d.adaptive.levelOffsets.city, 2, "legacy level offset copied")
+    eq(d.adaptive.wizardDone, true, "legacy wizard flag copied")
+    eq(mock.env.WFAdaptiveGraphicsDB, legacy, "legacy DB kept intact")
+    eq(d.adaptive.enabled, false, "adaptive stays off until asked")
+    d.adaptive.levelOffsets.city = 3
+    ns.FT.InitDB()
+    eq(d.adaptive.levelOffsets.city, 3, "migration runs once")
+    run(mock, "debug")
+    contains(mock:Chat(), "adaptive enabled=false autoSwitch=false live=true situation=none profile=none step=0 standalone=false", "debug adaptive line")
+    local cb = mock:FindCheckbox("Use situation profiles instead of capital mode")
+    truthy(cb, "adaptive checkbox present")
+    cb:Click(true)
+    eq(d.adaptive.enabled, true, "checkbox turns adaptive on")
+    eq(ns.FT.db.activeSituation, nil, "autoSwitch off: no profile applied automatically")
+    cb:Click(false)
+    eq(d.adaptive.enabled, false, "checkbox turns adaptive off")
+end)
+
+test("adaptive graphics window opens from /adaptive and /wildcity adaptive", function()
+    local mock, ns = newAddon({ map = 1453, zone = "Stormwind City" })
+    run(mock, "adaptive on")
+    eq(ns.FT.db.activeSituation, "city", "city profile active")
+    mock.env.SlashCmdList.WILDCITY_ADAPTIVE("")
+    local frame = mock.env.WildCityAdaptiveFrame
+    truthy(frame, "adaptive frame built")
+    eq(frame.shown, true, "adaptive window shown")
+    for _, name in ipairs({ "Overview", "Profiles", "Tune", "Compare", "Benchmark", "Restore", "Effective", "Log" }) do
+        truthy(mock:FindButton(name), "tab button " .. name)
+    end
+    run(mock, "adaptive window")
+    eq(frame.shown, false, "adaptive window hidden from wildcity command")
+    local openBtn = mock:FindButton("Open Adaptive Graphics window")
+    truthy(openBtn, "options button opens the adaptive window")
+    openBtn:Click()
+    eq(frame.shown, true, "adaptive window shown from the options button")
+    frame:Hide()
+    mock.env.SlashCmdList.WILDCITY_ADAPTIVE("bench 30")
+    eq(ns.FT.bench.running, true, "benchmark started from slash command")
+    eq(ns.FT.bench.duration, 30, "benchmark duration")
+    ns.FT.StopBenchmark(true)
+    eq(ns.FT.bench.running, false, "benchmark cancelled")
+    eq(ns.FT.StopBenchmark ~= nil, true, "benchmark API present")
+
+    -- The window can also be opened while adaptive mode is still off.
+    local mock2, ns2 = newAddon({ map = 1429, zone = "Elwynn Forest" })
+    eq(ns2.db().adaptive.enabled, false, "adaptive off")
+    mock2.env.SlashCmdList.WILDCITY_ADAPTIVE("")
+    local frame2 = mock2.env.WildCityAdaptiveFrame
+    truthy(frame2, "adaptive frame built while adaptive is off")
+    eq(frame2.shown, true, "adaptive window shown while adaptive is off")
+    truthy(ns2.FT.profiles ~= nil and ns2.FT.profiles.city ~= nil, "profiles built for the preview window")
+    mock2:FindButton("Apply"):Click()
+    contains(mock2:Chat(), "Adaptive graphics is off", "manual apply explains that adaptive is off")
+    ns2.FT.UI.frame:Hide()
+end)
+
+test("adaptive Spy handoff: turning Spy on by hand inside a city is respected", function()
+    local mock, ns = newAddon({ map = 1429, zone = "Elwynn Forest" })
+    local FT = ns.FT
+    run(mock, "adaptive on")
+    go(mock, 1453, "Stormwind City")
+    eq(ns.db().spyPaused, true, "paused in city")
+    local calls = #mock.spy.calls
+    mock.spy:EnableSpy(true, true)  -- player uses Spy by hand
+    eq(ns.db().spyPaused, nil, "ownership cleared")
+    eq(mock.spy.db.profile.Enabled, true, "Spy on")
+    -- Zone events inside the city do not pause Spy again.
+    go(mock, 1453, "Stormwind City")
+    eq(mock.spy.db.profile.Enabled, true, "Spy stays on inside the city")
+    eq(#mock.spy.calls, calls + 1, "no extra Spy call inside the city")
+    go(mock, 1429, "Elwynn Forest")
+    eq(mock.spy.db.profile.Enabled, true, "Spy stays on after leaving")
+    eq(#mock.spy.calls, calls + 1, "no Spy call on leaving")
+    -- The next city visit pauses Spy again.
+    go(mock, 1453, "Stormwind City")
+    eq(ns.db().spyPaused, true, "paused on next visit")
+    eq(mock.spy.db.profile.Enabled, false, "Spy paused again")
+    eq(FT.db.activeSituation, "city", "city profile active again")
 end)
 
 -- Run all tests.

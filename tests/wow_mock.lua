@@ -2,6 +2,7 @@
 local M = {}
 
 local DEFAULT_CVARS = {
+    graphicsQuality = "5",
     graphicsViewDistance = "7",
     graphicsEnvironmentDetail = "6",
     graphicsGroundClutter = "5",
@@ -17,6 +18,25 @@ local DEFAULT_CVARS = {
     weatherDensity = "2",
     lodObjectCullSize = "14",
     lodObjectFadeScale = "150",
+    -- The rest of the graphics CVars used by Adaptive Graphics.
+    graphicsTextureResolution = "2",
+    graphicsLiquidDetail = "2",
+    graphicsPBRLiquidDetail = "1",
+    graphicsSSAO = "2",
+    graphicsDepthEffects = "2",
+    graphicsComputeEffects = "2",
+    graphicsLightMode = "2",
+    graphicsProjectedTextures = "1",
+    terrainLodDist = "700",
+    doodadLodScale = "120",
+    ResampleAlwaysSharpen = "1",
+    ffxAntiAliasingMode = "3",
+    textureFilteringMode = "4",
+    RenderScale = "1",
+    useTargetFPS = "0",
+    useMaxFPS = "0",
+    maxFPS = "120",
+    vsync = "0",
 }
 
 local function newWidget(kind, env, name, parent, template)
@@ -33,9 +53,49 @@ local function newWidget(kind, env, name, parent, template)
     function w:SetHeight() end
     function w:SetSize() end
     function w:SetJustifyH() end
+    function w:SetJustifyV() end
     function w:SetText(text) self.text = text end
     function w:GetText() return self.text end
     function w:GetName() return self.name end
+    function w:SetMovable() end
+    function w:EnableMouse() end
+    function w:RegisterForDrag() end
+    function w:RegisterForClicks() end
+    function w:SetFrameStrata() end
+    function w:SetFrameLevel() end
+    function w:SetToplevel() end
+    function w:SetClampedToScreen() end
+    function w:SetAlpha(a) self.alpha = a end
+    function w:IsShown() return self.shown == true end
+    function w:SetOrientation() end
+    function w:SetBackdrop() end
+    function w:SetBackdropColor() end
+    function w:SetBackdropBorderColor() end
+    function w:SetTexture() end
+    function w:SetColorTexture() end
+    function w:SetHighlightTexture() end
+    function w:SetThumbTexture() end
+    function w:SetSpacing() end
+    function w:SetWordWrap() end
+    function w:SetTextColor() end
+    function w:ClearAllPoints() end
+    function w:SetAutoFocus() end
+    function w:SetNumeric() end
+    function w:SetMaxLetters() end
+    function w:StartMoving() end
+    function w:StopMovingOrSizing() end
+    function w:SetScrollChild(child) self.scrollChild = child end
+    function w:EnableMouseWheel() end
+    function w:SetVerticalScroll(v) self.vscroll = v end
+    function w:GetVerticalScroll() return self.vscroll or 0 end
+    function w:GetVerticalScrollRange() return 0 end
+    function w:CreateTexture(tname, layer, ttemplate)
+        return newWidget("Texture", env, tname, self, ttemplate)
+    end
+    function w:GetFontString()
+        if not self._font then self._font = newWidget("FontString", env, nil, self) end
+        return self._font
+    end
     function w:RegisterEvent(event) self.registered[event] = true end
     function w:UnregisterEvent(event) self.registered[event] = nil end
     function w:SetScript(event, fn) self.scripts[event] = fn end
@@ -77,11 +137,14 @@ local function newWidget(kind, env, name, parent, template)
             self.value = v
             if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, v, true) end
         end
-        env[name .. "Low"] = newWidget("FontString", env, name .. "Low", self)
-        env[name .. "High"] = newWidget("FontString", env, name .. "High", self)
-        env[name .. "Text"] = newWidget("FontString", env, name .. "Text", self)
+        if name then
+            env[name .. "Low"] = newWidget("FontString", env, name .. "Low", self)
+            env[name .. "High"] = newWidget("FontString", env, name .. "High", self)
+            env[name .. "Text"] = newWidget("FontString", env, name .. "Text", self)
+        end
     end
     table.insert(env._mock.frames, w)
+    if name then env[name] = w end
     return w
 end
 
@@ -146,6 +209,10 @@ function M.new(opts)
         return true
     end
     env.GetFPS = function() return mock.fps end
+    env.GetFramerate = function() return mock.fps end
+    env.IsInInstance = function()
+        return mock.inInstance == true, mock.instanceType
+    end
     env.GetZoneText = function() return mock.zone end
     env.GetSubZoneText = function() return mock.subzone end
     env.C_Map = {
@@ -196,7 +263,7 @@ function M.new(opts)
             return false
         end,
         GetAddOnMetadata = function(name, field)
-            if field == "Version" then return opts.version or "1.1.3" end
+            if field == "Version" then return opts.version or "1.2.0" end
             return nil
         end,
     }
@@ -225,13 +292,19 @@ function M.new(opts)
     env.CityModeDB = opts.cityModeDB
     env.ModoCiudadDB = opts.modoCiudadDB
     env.ForeverVisualsDB = opts.foreverVisualsDB
+    env.WFAdaptiveGraphicsDB = opts.wfAdaptiveGraphicsDB
 
     function mock:Load(root)
         root = root or "."
         local ns = {}
         self.ns = ns
         local files = {
+            root .. "/WildCity/Data/ExternalScan.lua",
+            root .. "/WildCity/Data/GpuLog.lua",
             root .. "/WildCity/WildCity.lua",
+            root .. "/WildCity/AdaptiveCore.lua",
+            root .. "/WildCity/AdaptiveMode.lua",
+            root .. "/WildCity/AdaptiveUI.lua",
             root .. "/WildCity/Options.lua",
         }
         for _, path in ipairs(files) do
@@ -276,7 +349,7 @@ function M.new(opts)
 
     function mock:FindButton(label)
         for _, w in ipairs(self.frames) do
-            if w.kind == "Button" and w.labelText == label then return w end
+            if w.kind == "Button" and (w.labelText == label or w.text == label) then return w end
         end
         return nil
     end

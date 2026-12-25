@@ -1,6 +1,6 @@
-# WildCity 1.1.3 test plan
+# WildCity 1.2.0 test plan
 
-WildCity 1.1.3 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results.
+WildCity 1.2.0 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results. First test capital mode (the default), then test the optional Adaptive Graphics section.
 
 ## Before you start
 
@@ -94,6 +94,25 @@ Run `/wildcity debug` after each step and keep the output for any failure. It pr
 
 - [ ] Log out in a capital while WildCity is active. At the character screen, turn WildCity off and log in. The lowered values stay, because no addon runs to restore them. Re-enable WildCity, log in, and leave the city once: your normal values must return. If you do not re-enable it, set your graphics profile manually.
 
+### Adaptive Graphics (optional, off by default)
+
+- [ ] Fresh login with adaptive mode off: nothing changes, no Adaptive window opens, no "Adaptive" chat tab is created, and `/wildcity debug` shows `adaptive enabled=false ...`.
+- [ ] Run `/wildcity adaptive on` outside a capital. The window can be opened with `/adaptive`. Check the Overview tab: hardware lines, profiles, status and drift check should show. Run `/wildcity adaptive off`: your exact original values must return, including base quality, farclip, grass, weather and object values.
+- [ ] With adaptive on, enter Stormwind. `/wildcity status` should show adaptive graphics on: Major City. Check that Spy pauses and that grass and draw distance are lower. Leave the city: the Open World profile applies and Spy resumes (adaptive mode keeps the world profile, unlike capital mode).
+- [ ] Run `/wildcity debug` in adaptive mode: the line `adaptive enabled=true ... situation=... profile=... step=... standalone=false` must appear.
+- [ ] Enter a dungeon, a raid and a battleground (or `/wildcity adaptive apply dungeon|raid|pvp`). Check that the matching profile applies and that Spy is running there (only Major City pauses Spy).
+- [ ] In a capital with adaptive on, turn Spy back on by hand. Leave the city and return: Spy must stay on until your next city visit, then pause again.
+- [ ] `/wildcity add` in a busy non-capital zone with adaptive on: the Major City profile should apply. `/wildcity remove` returns to Open World.
+- [ ] Start combat (a duel or a mob), then change zone or run `/wildcity adaptive apply raid`: nothing should change during combat. The change must apply after combat ends.
+- [ ] Profiles tab: change a level with `+` / `-`; press Apply. Compare tab: Live, Expected, Profile and Your original should match up with no orange drift rows (except values the client adjusted).
+- [ ] Tune tab: save a custom value for Major City, then clear it. Benchmark tab: run a 30 s benchmark, read the result, accept a suggestion if one appears, and start a second run.
+- [ ] Restore tab: press Restore originals and confirm the dialog. Your original settings from before adaptive mode must return (with Protect Values on, newer ForeverVisuals values may stay; see below).
+- [ ] With ForeverVisuals Protect Values **off**, apply adaptive city profile then restore originals: grass, weather and object values must return to your ForeverVisuals values.
+- [ ] With ForeverVisuals Protect Values **on**, enter a city with adaptive on: no endless fight in chat, no drift row for the protected CVars. Change to a newer ForeverVisuals preset inside the city, then turn adaptive off or press Restore originals: your newer ForeverVisuals values must stay.
+- [ ] Turn adaptive off while standing in Stormwind: your original values come back, then capital mode lowers the city again and pauses Spy. Leave the city: your normal values return. `/wildcity low` and `/wildcity normal` should print that adaptive graphics is on while adaptive is enabled.
+- [ ] Install the separate WoW Forever Adaptive Graphics addon beside WildCity: `/wildcity adaptive on` must refuse with a message. Remove it and reload to continue.
+- [ ] Open the Log tab: the "Adaptive" chat tab is off by default. Enable it, check it appears, then close it and turn it off again. `/adaptive minimap` should show or hide the hidden minimap button.
+
 ## Benchmark
 
 Use this to measure the gain in a crowded capital. Do it at the same spot, same time of day, same camera angle and same graphics profile, with no other addon changes.
@@ -123,16 +142,18 @@ Record:
 ## Automated checks (run outside the game)
 
 ```sh
-luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua tests/wow_mock.lua tests/run.lua
+luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua WildCity/AdaptiveCore.lua WildCity/AdaptiveMode.lua WildCity/AdaptiveUI.lua tests/wow_mock.lua tests/run.lua
 lua5.1 tests/run.lua
 ```
 
-The suite runs 24 tests against a fake game client. It covers enter/leave restore, linked CVars rewritten by the graphics sliders, ForeverVisuals compatibility, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings (including that `Bindings.xml` is not listed in the TOC and the `WILDCITY` header is set on one binding only) and options controls.
+The suite runs 32 tests against a fake game client. It covers enter/leave restore, linked CVars rewritten by the graphics sliders, ForeverVisuals compatibility, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings (including that `Bindings.xml` is not listed in the TOC and the `WILDCITY` header is set on one binding only), options controls, and Adaptive Graphics: on/off mode hand-off, situation profiles per zone and instance, Spy pause and handoff in Major City, combat queue, ForeverVisuals Protect Values on/off, hardware detection and profile levels, live FPS step-down and decision logic, legacy data copy, standalone-addon conflict, and the adaptive window opening while on and off.
 
 ## Known untested items
 
 - Live WoW Forever API behavior: `C_AddOns` / `C_Map` / `GetZoneText` return values, `Settings` registration, and key binding names.
 - Whether Spy (Forever) accepts `EnableSpy(false, false, true)` in the installed version and whether pausing Spy is enough to raise FPS.
-- Whether each CVar name is present and takes effect at once on the installed client.
+- Whether each CVar name is present and takes effect at once on the installed client (including `farclip`, the adaptive CVars, and the hidden grass/weather/object CVars).
 - The FPS gain and the best default values.
 - Live ForeverVisuals 0.1.7 behavior with the new linked-value restore (Protect Values on and off, and value changes made inside a city).
+- Live Adaptive Graphics UI widgets (scroll frames, sliders, edit box in the wizard, minimap button position, the "Adaptive" chat tab), and how the client rewrites CVars after `graphicsQuality` changes.
+- Hardware detection on real video drivers and whether the client exposes `C_VideoOptions` / `GetPhysicalScreenSize` for the scan.
