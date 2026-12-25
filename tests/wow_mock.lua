@@ -9,6 +9,9 @@ local DEFAULT_CVARS = {
     graphicsParticleDensity = "4",
     farclip = "9000",
     nameplateShowFriendlyPlayers = "1",
+    nameplateShowFriends = "1",
+    nameplateShowFriendlyNPCs = "1",
+    nameplateShowFriendlyNpcs = "1",
     graphicsShadowQuality = "3",
     graphicsSpellDensity = "4",
     -- Hidden CVars rewritten by the game's preset sliders, as ForeverVisuals custom values.
@@ -164,6 +167,7 @@ function M.new(opts)
         subzone = opts.subzone,
         autoTimers = opts.autoTimers ~= false,
         engineSideEffects = opts.engineSideEffects ~= false,
+        presetRewrite = opts.presetRewrite == true,
         addons = opts.addons or { { name = "WildCity", title = "WildCity", loaded = true } },
         openedCategory = nil,
         categoryFrame = nil,
@@ -193,6 +197,11 @@ function M.new(opts)
     env.SetCVar = function(name, value)
         mock.cvars[name] = tostring(value)
         mock.setCvars[#mock.setCvars + 1] = { name = name, value = tostring(value) }
+        -- Optional test: the base preset rewrites other graphics sliders when it changes.
+        if mock.presetRewrite and name == "graphicsQuality" then
+            mock.cvars.graphicsParticleDensity = "0"
+            mock.cvars.graphicsViewDistance = "1"
+        end
         -- Mimic the engine: the preset sliders rewrite linked grass/weather/object CVars.
         if mock.engineSideEffects ~= false then
             if name == "graphicsGroundClutter" then
@@ -263,7 +272,7 @@ function M.new(opts)
             return false
         end,
         GetAddOnMetadata = function(name, field)
-            if field == "Version" then return opts.version or "1.2.2" end
+            if field == "Version" then return opts.version or "1.2.3" end
             return nil
         end,
     }

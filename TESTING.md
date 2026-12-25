@@ -1,6 +1,6 @@
-# WildCity 1.2.2 test plan
+# WildCity 1.2.3 test plan
 
-WildCity 1.2.2 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results. First test capital mode (the default), then test the optional Adaptive Graphics section.
+WildCity 1.2.3 has automated Lua 5.1 tests for its logic. It has **not** been tested in the live WoW Forever client yet. Use this checklist on a real client and record the results. First test capital mode (the default), then test the optional Adaptive Graphics section.
 
 ## Before you start
 
@@ -42,7 +42,7 @@ Run `/wildcity debug` after each step and keep the output for any failure. It pr
 
 ### Extra savings (optional)
 
-- [ ] In the WildCity settings, tick "Hide friendly nameplates". While in a capital, friendly player nameplates should hide; enemy nameplates should keep their normal setting.
+- [ ] In the WildCity settings, tick "Hide friendly nameplates". While in a capital, friendly player nameplates and friendly NPC nameplates should both hide (no half-hidden names); enemy nameplates should keep their normal setting. Leave the capital: your own nameplate settings must return.
 - [ ] Tick "Lower shadows" and "Lower spell effects". Check that shadows and spell effects get lighter in the city.
 - [ ] Untick one of these options while in a capital. Only that value should return to normal at once.
 - [ ] Leave the city. All normal values must return.
@@ -108,6 +108,7 @@ Run `/wildcity debug` after each step and keep the output for any failure. It pr
 - [ ] `/wildcity add` in a busy non-capital zone with adaptive on: the Major City profile should apply. `/wildcity remove` returns to Open World.
 - [ ] Start combat (a duel or a mob), then change zone or run `/wildcity adaptive apply raid`: nothing should change during combat. The change must apply after combat ends.
 - [ ] Profiles tab: change a level with `+` / `-`; press Apply. Compare tab: Live, Expected, Profile and Your original should match up with no orange drift rows (except values the client adjusted).
+- [ ] Extra savings in Adaptive mode (1.2.3): with all three extra savings ticked and adaptive on, enter Stormwind. Friendly player and NPC nameplates must hide, shadows and spell effects must be at 0. Leave the city: your nameplates must come back. Untick "Hide friendly nameplates" inside the city: nameplates must come back at once. Tick it again: they must hide again.
 - [ ] Adaptive live tuning (1.2.2): play in Open World for about 2 minutes. If FPS stays below the target, Adaptive should lower one whole quality level (base quality preset and settings together) and keep the step when FPS goes up. The Log tab should say "Stepped down from level X to level Y/10".
 - [ ] If a lower level does not raise FPS: the Log tab should say the step was reverted and the situation looks CPU-limited. Settings must stay at the previous level, the target must drop to about 95% of the held FPS, and the Overview tab must show "CPU-limited here" and "settings are held". The level must not keep changing while you stay in that situation.
 - [ ] On first load after updating from 1.2.1, `/wildcity debug` should show the new tuning active, and the Overview tab must not show an old "CPU-limited" pause from 1.2.1. Press "Reset Adaptive learning" in the Log tab: the held flag and learned target must clear, and adaptive may step again.
@@ -153,13 +154,13 @@ luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua WildCity/AdaptiveCore.lua 
 lua5.1 tests/run.lua
 ```
 
-The suite runs 33 tests against a fake game client. It covers enter/leave restore, linked CVars rewritten by the graphics sliders, ForeverVisuals compatibility, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings (including that `Bindings.xml` is not listed in the TOC and the `WILDCITY` header is set on one binding only), options controls (checkboxes, sliders, zone buttons, low mode, normal graphics preview, debug report and setup wizard buttons), and Adaptive Graphics: on/off mode hand-off, situation profiles per zone and instance, Spy pause and handoff in Major City, combat queue, ForeverVisuals Protect Values on/off, hardware detection and profile levels, live FPS whole-level step-down, learned CPU-limit target, held level and decision logic, clearing of old 1.2.1 learning, legacy data copy, standalone-addon conflict, and the adaptive window opening while on and off.
+The suite runs 35 tests against a fake game client. It also checks friendly player and NPC nameplate hiding and restoring in capital mode and Adaptive mode, and that an Adaptive whole-level step writes every setting after a client preset rewrite. It covers enter/leave restore, linked CVars rewritten by the graphics sliders, ForeverVisuals compatibility, reload in a city, combat delay, Spy handoff, optional CVars, extra zones and name fallback, migration, conflict guard, debug output, commands, key bindings (including that `Bindings.xml` is not listed in the TOC and the `WILDCITY` header is set on one binding only), options controls (checkboxes, sliders, zone buttons, low mode, normal graphics preview, debug report and setup wizard buttons), and Adaptive Graphics: on/off mode hand-off, situation profiles per zone and instance, Spy pause and handoff in Major City, combat queue, ForeverVisuals Protect Values on/off, hardware detection and profile levels, live FPS whole-level step-down, learned CPU-limit target, held level and decision logic, clearing of old 1.2.1 learning, legacy data copy, standalone-addon conflict, and the adaptive window opening while on and off.
 
 ## Known untested items
 
 - Live WoW Forever API behavior: `C_AddOns` / `C_Map` / `GetZoneText` return values, `Settings` registration, and key binding names.
 - Whether Spy (Forever) accepts `EnableSpy(false, false, true)` in the installed version and whether pausing Spy is enough to raise FPS.
-- Whether each CVar name is present and takes effect at once on the installed client (including `farclip`, the adaptive CVars, and the hidden grass/weather/object CVars).
+- Whether each CVar name is present and takes effect at once on the installed client (including `farclip`, the adaptive CVars, the friendly nameplate CVar names, and the hidden grass/weather/object CVars).
 - The FPS gain and the best default values.
 - Live ForeverVisuals 0.1.7 behavior with the new linked-value restore (Protect Values on and off, and value changes made inside a city).
 - Live Adaptive Graphics UI widgets (scroll frames, sliders, edit box in the wizard, minimap button position, the "Adaptive" chat tab), and how the client rewrites CVars after `graphicsQuality` changes.

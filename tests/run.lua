@@ -46,6 +46,9 @@ local NORMAL = {
     graphicsParticleDensity = "4",
     farclip = "9000",
     nameplateShowFriendlyPlayers = "1",
+    nameplateShowFriends = "1",
+    nameplateShowFriendlyNPCs = "1",
+    nameplateShowFriendlyNpcs = "1",
     graphicsShadowQuality = "3",
     graphicsSpellDensity = "4",
     groundEffectDensity = "128",
@@ -483,8 +486,11 @@ test("optional extra CVars save, apply, restore, and can be turned off in city",
     d.extras.shadows = true
     d.extras.spellEffects = true
     ns.update(true)
-    assertCvars(mock, { nameplateShowFriendlyPlayers = "0", graphicsShadowQuality = "0", graphicsSpellDensity = "0" })
+    assertCvars(mock, { nameplateShowFriendlyPlayers = "0", nameplateShowFriends = "0",
+        nameplateShowFriendlyNPCs = "0", nameplateShowFriendlyNpcs = "0",
+        graphicsShadowQuality = "0", graphicsSpellDensity = "0" })
     eq(d.saved.nameplateShowFriendlyPlayers, "1", "nameplate saved")
+    eq(d.saved.nameplateShowFriendlyNPCs, "1", "NPC nameplates saved")
     eq(d.saved.graphicsShadowQuality, "3", "shadow saved")
     eq(d.saved.graphicsSpellDensity, "4", "spell saved")
     eq(mock.setCvars[#mock.setCvars].name, "farclip", "farclip still last with extras")
@@ -715,7 +721,7 @@ test("debug report prints version, state, zone, Spy, CVars and extras even with 
     run(mock, "debug")
     truthy(#mock.prints > before, "debug printed with chat off")
     local text = mock:Chat()
-    contains(text, "version=1.2.2", "debug version")
+    contains(text, "version=1.2.3", "debug version")
     contains(text, "enabled=true active=true lowMode=false preview=false conflict=none pending=false", "debug state")
     contains(text, 'zone="Stormwind City" map=1453 subzone="Trade District" trigger=capital fps=47', "debug zone")
     contains(text, "spy loaded=true enabled=false paused=true", "debug spy")
@@ -804,7 +810,7 @@ test("options panel checkboxes, sliders and zone buttons update settings", funct
     local beforeDebug = #mock.prints
     mock:FindButton("Print debug report"):Click()
     truthy(#mock.prints > beforeDebug, "debug button prints")
-    contains(mock:Chat(), "debug: version=1.2.2", "debug button output")
+    contains(mock:Chat(), "debug: version=1.2.3", "debug button output")
 end)
 
 -- 14b. ForeverVisuals compatibility.
@@ -863,7 +869,7 @@ test("key binding labels, automatic Bindings.xml and TOC entries are present", f
     local f = assert(io.open(root .. "/WildCity/WildCity.toc", "rb"))
     local toc = f:read("*a")
     f:close()
-    contains(toc, "## Version: 1.2.2", "TOC version")
+    contains(toc, "## Version: 1.2.3", "TOC version")
     contains(toc, "WildCity.lua", "TOC WildCity.lua")
     contains(toc, "Options.lua", "TOC Options.lua")
     -- WoW loads Bindings.xml automatically. Listing it in the TOC loads it twice and prints XML warnings.
@@ -878,7 +884,7 @@ test("key binding labels, automatic Bindings.xml and TOC entries are present", f
     eq(headerCount, 1, "WILDCITY header declared once")
     eq(mock.env.SLASH_WILDCITY1, "/wildcity", "slash /wildcity")
     eq(mock.env.SLASH_WILDCITY2, "/wc", "slash /wc")
-    eq(ns.version(), "1.2.2", "version metadata")
+    eq(ns.version(), "1.2.3", "version metadata")
 end)
 
 -- 16. Adaptive Graphics (merged from WoW Forever Adaptive Graphics).
@@ -1284,6 +1290,68 @@ test("adaptive lowers whole levels, learns the PC limit when a step fails, and h
     ns3.FT.InitDB()
     eq(next(ad.cpuLimited), nil, "old CPU-limited learning cleared")
     eq(ad.cpuLimitedVersion, 2, "learning version stored")
+end)
+
+test("adaptive hides every friendly nameplate in Major City when the extra is on, and restores it outside", function()
+    local mock, ns = newAddon({ map = 1429, zone = "Elwynn Forest" })
+    local d = ns.db()
+    d.extras.nameplates = true
+    d.extras.shadows = true
+    d.extras.spellEffects = true
+    run(mock, "adaptive on")
+    go(mock, 1453, "Stormwind City")
+    eq(ns.FT.db.activeSituation, "city", "city profile active")
+    -- Player names, NPC names and the old CVar name all hidden: no half-hidden nameplates.
+    assertCvars(mock, { nameplateShowFriendlyPlayers = "0", nameplateShowFriendlyNPCs = "0",
+        nameplateShowFriends = "0", nameplateShowFriendlyNpcs = "0",
+        graphicsShadowQuality = "0", graphicsSpellDensity = "0" })
+    -- Leaving the city puts the player's own nameplates back.
+    go(mock, 1429, "Elwynn Forest")
+    eq(ns.FT.db.activeSituation, "world", "world profile active")
+    assertCvars(mock, { nameplateShowFriendlyPlayers = "1", nameplateShowFriendlyNPCs = "1",
+        nameplateShowFriends = "1", nameplateShowFriendlyNpcs = "1" })
+    -- Turning the option off inside the city brings the nameplates back at once.
+    go(mock, 1453, "Stormwind City")
+    eq(mock.cvars.nameplateShowFriendlyPlayers, "0", "hidden on re-entry")
+    local cb = mock:FindCheckbox("Hide friendly nameplates")
+    truthy(cb, "nameplates checkbox")
+    cb:Click(false)
+    eq(d.extras.nameplates, false, "option off")
+    assertCvars(mock, { nameplateShowFriendlyPlayers = "1", nameplateShowFriendlyNPCs = "1",
+        nameplateShowFriends = "1", nameplateShowFriendlyNpcs = "1" })
+    -- Turning it on again in the city hides them again.
+    cb:Click(true)
+    assertCvars(mock, { nameplateShowFriendlyPlayers = "0", nameplateShowFriendlyNPCs = "0",
+        nameplateShowFriends = "0", nameplateShowFriendlyNpcs = "0" })
+    -- A client without one of the names skips it quietly.
+    local mock2, ns2 = newAddon({ map = 1429, zone = "Elwynn Forest" })
+    mock2.cvars.nameplateShowFriends = nil
+    mock2.cvars.nameplateShowFriendlyNpcs = nil
+    ns2.db().extras.nameplates = true
+    run(mock2, "adaptive on")
+    go(mock2, 1453, "Stormwind City")
+    eq(mock2.cvars.nameplateShowFriendlyPlayers, "0", "present CVar hidden")
+    eq(mock2.cvars.nameplateShowFriendlyNPCs, "0", "present NPC CVar hidden")
+    lacks(mock2:Chat(), "Not accepted", "missing CVars are skipped without errors")
+end)
+
+test("adaptive steps write the whole level so client preset rewrites cannot leave half the settings stale", function()
+    local mock, ns = newAddon({ map = 1429, zone = "Elwynn Forest", presetRewrite = true })
+    local FT = ns.FT
+    run(mock, "adaptive on")
+    local p = FT.profiles.world
+    local st = FT.adapt
+    local t = FT.AdaptNow() + 60
+    local i = 0
+    while st.depth == 0 and i < 30 do FT.AdaptTick(t + i, 40); i = i + 1 end
+    eq(st.depth, 1, "stepped one whole level down")
+    local low = FT.AdaptValues(p, 1, FT.hw)
+    -- The preset rewrite pushed particle density and view distance off the level; the step must fix both.
+    eq(mock.cvars.graphicsParticleDensity, tostring(low.graphicsParticleDensity), "particle density matches the level")
+    eq(mock.cvars.graphicsViewDistance, tostring(low.graphicsViewDistance), "view distance matches the level")
+    for _, k in ipairs({ "graphicsQuality", "graphicsShadowQuality", "farclip", "graphicsGroundClutter" }) do
+        eq(mock.cvars[k], tostring(low[k]), "level setting " .. k)
+    end
 end)
 
 -- Run all tests.

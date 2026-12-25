@@ -59,6 +59,11 @@ function FT.AdaptValues(profile, depth, hw)
     if type(custom) == "table" then
         for k, val in pairs(custom) do if not FT.IsIgnored(k) then out[k] = val end end
     end
+    -- WildCity's optional extra savings (shadows, spell effects, friendly nameplates) stay in
+    -- force at every level of the Major City situation.
+    if FT.ExtraOverrides then
+        for k, val in pairs(FT.ExtraOverrides(profile.id)) do out[k] = val end
+    end
     return out
 end
 
@@ -230,8 +235,13 @@ local function stepTo(target, dir, t, why, avgBefore)
         st.depth = target; st.lastChange = t; st.samples = {}; persist()
         return
     end
+    -- Write the whole level, not only the keys that differ from the previous level. Changing the
+    -- base preset makes the client rewrite several sliders, so a partial write would leave half
+    -- the settings at the preset's values.
     local apply = {}
-    for _, k in ipairs(changed) do apply[k] = vals[k] end
+    for k, v in pairs(vals) do
+        if not FT.IsIgnored(k) and FT.GetCVar(k) ~= nil then apply[k] = v end
+    end
     local last = db.lastApply
     if last and type(last.adjusted) == "table" then for k in pairs(apply) do last.adjusted[k] = nil end end
     st.busy = true
