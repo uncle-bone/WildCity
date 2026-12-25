@@ -1,931 +1,577 @@
--- WildFPS - Core logic
--- Original code for World of Warcraft: Forever (interface 16001).
--- Hardware detection, situation profiles, apply/verify, snapshots, drift and benchmark math.
--- Writes CVars only on explicit user action (or when the user has switched auto-switching on).
+-- WildFPS core: namespace, SavedVariables, events and messages, logging, /wildfps.
+-- Adapted from Forever Controller Tweaks' Core.lua (MIT, same author).
+--   ns.db                  WildFPSDB, ready from ADDON_LOADED on (FSG_READY fires then).
+--   ns.On(event, fn)       fn(...) on a WoW event or an internal message (any name starting FSG_). FSG_READY
+--                          registered once ns.db is ready runs fn at once.
+--   ns.Fire(msg, ...)      sends an internal message; a failing listener is reported once per session.
+--   ns.log(msg) / ns.debug(fmt, ...) / ns.plain(v) / ns.InCombat() / ns.Get(cvar) / ns.OnBlocked(event, addon, func)
+--   ns.commands[name] = fn(args)
+-- FSG_COMBAT_START fires synchronously first thing in PLAYER_REGEN_DISABLED, FSG_COMBAT_END in PLAYER_REGEN_ENABLED.
+local addonName, ns = ...
+WildFPS = ns
 
-local ADDON_NAME, ns = ...
-ns = ns or {}
--- Loaded twice (should never happen)? Reuse the first instance and stop the other files from registering again.
-if type(WFAdaptiveGraphics) == "table" and WFAdaptiveGraphics.coreLoaded then
-    ns.FT = WFAdaptiveGraphics
-    ns.dup = true
-    return WFAdaptiveGraphics
-end
-local FT = {}
-ns.FT = FT
-WFAdaptiveGraphics = FT
-FT.coreLoaded = true
+-- 3: WildFPS 3.0 reads Forever Smart Graphics settings, with one performance monitor inside it.
+-- 2: smart.targetChosen exists; data saved before it chose its target already.
+local VERSION, DEBUG_CAP = 3, 500
+local PREFIX = "|cffe6b422WildFPS|r "
+local NONE = {}
 
-FT.NAME = "WildFPS"
-FT.VERSION = "2.0.0"
-FT.PREFIX = "|cffe6b422WildFPS|r"
+ns.commands = {}
 
--------------------------------------------------------------------------------
--- Safe API wrappers (every client API is guarded; missing APIs degrade quietly)
--------------------------------------------------------------------------------
-local function safecall(fn, ...)
-    if type(fn) ~= "function" then return false end
-    return pcall(fn, ...)
-end
+local handlers, run = {}, nil
+local eventFrame = CreateFrame("Frame")
+eventFrame:SetScript("OnEvent", function(_, event, ...) ns.Fire(event, ...) end)
 
-function FT.GetCVar(name)
-    if C_CVar and C_CVar.GetCVar then
-        local ok, v = safecall(C_CVar.GetCVar, name)
-        if ok then return v end
-    end
-    return nil
+-- Registering an event the client doesn't have throws and would stop the file loading.
+local function validEvent(event)
+	local check = C_EventUtils and C_EventUtils.IsEventValid
+	return not check or check(event)
 end
 
-function FT.GetCVarDefault(name)
-    if C_CVar and C_CVar.GetCVarDefault then
-        local ok, v = safecall(C_CVar.GetCVarDefault, name)
-        if ok then return v end
-    end
-    return nil
+function ns.On(event, fn)
+	if not handlers[event] then
+		handlers[event] = {}
+		if not event:find("^FSG_") and validEvent(event) then eventFrame:RegisterEvent(event) end
+	end
+	local list = handlers[event]
+	list[#list + 1] = fn
+	if event == "FSG_READY" and ns.db then run(event, fn) end
 end
 
-function FT.SetCVar(name, value)
-    if InCombatLockdown and InCombatLockdown() then return false, "combat" end
-    if not (C_CVar and C_CVar.SetCVar) then return false, "no api" end
-    local ok, res = safecall(C_CVar.SetCVar, name, tostring(value))
-    if not ok then return false, "error" end
-    return res ~= false
+function ns.log(msg) print(PREFIX .. msg) end
+
+local errorTold = {}
+
+function run(msg, fn, ...)
+	local ok, err = pcall(fn, ...)
+	if ok then return end
+
+	ns.debug("%s listener error: %s", msg, tostring(err))
+	if not errorTold[fn] then ns.log("an error in " .. msg .. " was skipped. Please /reload and report: " .. tostring(err)) end
+	errorTold[fn] = true
 end
 
-function FT.Print(msg)
-    if FT.Log then return FT.Log(msg, "user") end
-    if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-        DEFAULT_CHAT_FRAME:AddMessage(FT.PREFIX .. ": " .. tostring(msg))
-    elseif print then
-        print("WildFPS: " .. tostring(msg))
-    end
+function ns.Fire(msg, ...)
+	for _, fn in ipairs(handlers[msg] or NONE) do run(msg, fn, ...) end
 end
 
-local function After(sec, fn)
-    if C_Timer and C_Timer.After then C_Timer.After(sec, fn) else fn() end
-end
-FT.After = After
-
-local function round(x) return math.floor(x + 0.5) end
-local function clamp(x, lo, hi) if x < lo then return lo elseif x > hi then return hi end return x end
-FT.clamp = clamp
-
--------------------------------------------------------------------------------
--- Managed CVars. All names verified against the interface 16001 CVar list.
--- Deliberately NOT managed: refraction (client ignored it), raid spell density 2
--- (client reverted it), RenderScale above 1 (client caps at 100%).
--------------------------------------------------------------------------------
-FT.CVARS = {
-    -- key, label, min, max, step, group
-    { key = "graphicsQuality",          label = "Base quality preset",   min = 0,  max = 9,    step = 1,  group = "Preset" },
-    { key = "graphicsTextureResolution",label = "Texture resolution",    min = 0,  max = 2,    step = 1,  group = "Menu" },
-    { key = "graphicsShadowQuality",    label = "Shadow quality",        min = 0,  max = 5,    step = 1,  group = "Menu" },
-    { key = "graphicsLiquidDetail",     label = "Liquid detail",         min = 0,  max = 3,    step = 1,  group = "Menu" },
-    { key = "graphicsPBRLiquidDetail",  label = "PBR water",             min = 0,  max = 2,    step = 1,  group = "Menu" },
-    { key = "graphicsParticleDensity",  label = "Particle density",      min = 0,  max = 4,    step = 1,  group = "Menu" },
-    { key = "graphicsSSAO",             label = "Ambient occlusion",     min = 0,  max = 4,    step = 1,  group = "Menu" },
-    { key = "graphicsDepthEffects",     label = "Depth effects",         min = 0,  max = 3,    step = 1,  group = "Menu" },
-    { key = "graphicsComputeEffects",   label = "Compute effects",       min = 0,  max = 4,    step = 1,  group = "Menu" },
-    { key = "graphicsLightMode",        label = "Lighting quality",      min = 0,  max = 3,    step = 1,  group = "Menu" },
-    { key = "graphicsSpellDensity",     label = "Spell density",         min = 0,  max = 2,    step = 1,  group = "Menu" },
-    { key = "graphicsProjectedTextures",label = "Projected textures",    min = 0,  max = 1,    step = 1,  group = "Menu" },
-    { key = "graphicsViewDistance",     label = "View distance",         min = 0,  max = 9,    step = 1,  group = "Menu" },
-    { key = "graphicsEnvironmentDetail",label = "Environment detail",    min = 0,  max = 9,    step = 1,  group = "Menu" },
-    { key = "graphicsGroundClutter",    label = "Ground clutter",        min = 0,  max = 9,    step = 1,  group = "Menu" },
-    { key = "groundEffectDensity",      label = "Grass density",         min = 16, max = 256,  step = 8,  group = "Advanced" },
-    { key = "groundEffectDist",         label = "Grass distance",        min = 40, max = 500,  step = 10, group = "Advanced" },
-    { key = "groundEffectFade",         label = "Grass fade",            min = 20, max = 400,  step = 10, group = "Advanced" },
-    { key = "terrainLodDist",           label = "Terrain detail dist.",  min = 200,max = 1000, step = 50, group = "Advanced" },
-    { key = "lodObjectFadeScale",       label = "Object LOD fade",       min = 50, max = 200,  step = 10, group = "Advanced" },
-    { key = "lodObjectCullSize",        label = "Object cull size",      min = 6,  max = 30,   step = 1,  group = "Advanced" },
-    { key = "doodadLodScale",           label = "Doodad LOD scale",      min = 50, max = 200,  step = 10, group = "Advanced" },
-    { key = "ResampleAlwaysSharpen",    label = "Sharpening pass",       min = 0,  max = 1,    step = 1,  group = "Image" },
-    { key = "ffxAntiAliasingMode",      label = "Anti-aliasing (4=CMAA2)",min = 0, max = 4,    step = 1,  group = "Image" },
-    { key = "textureFilteringMode",     label = "Texture filtering (5=16x)",min = 0,max = 5,   step = 1,  group = "Image" },
-    { key = "RenderScale",              label = "Render scale",          min = 1,  max = 1,    step = 1,  group = "Image" },
-    { key = "useTargetFPS",             label = "Auto-degrade below target",min = 0,max = 1,   step = 1,  group = "Frame" },
-    { key = "useMaxFPS",                label = "Frame cap enabled",     min = 0,  max = 1,    step = 1,  group = "Frame" },
-    { key = "maxFPS",                   label = "Frame cap",             min = 30, max = 240,  step = 1,  group = "Frame" },
-    { key = "vsync",                    label = "Vertical sync",         min = 0,  max = 1,    step = 1,  group = "Frame" },
-}
-FT.CVAR_BY_KEY = {}
-for _, c in ipairs(FT.CVARS) do FT.CVAR_BY_KEY[c.key] = c end
-
--- The game's own Raid/Battleground slot (used only by "Write to game raid slot").
-FT.RAID_SLOT = {
-    graphicsQuality = "RAIDgraphicsQuality",
-    graphicsTextureResolution = "raidGraphicsTextureResolution",
-    graphicsShadowQuality = "raidGraphicsShadowQuality",
-    graphicsLiquidDetail = "raidGraphicsLiquidDetail",
-    graphicsPBRLiquidDetail = "raidGraphicsPBRLiquidDetail",
-    graphicsParticleDensity = "raidGraphicsParticleDensity",
-    graphicsSSAO = "raidGraphicsSSAO",
-    graphicsDepthEffects = "raidGraphicsDepthEffects",
-    graphicsComputeEffects = "raidGraphicsComputeEffects",
-    graphicsLightMode = "raidGraphicsLightMode",
-    graphicsSpellDensity = "raidGraphicsSpellDensity",
-    graphicsProjectedTextures = "raidGraphicsProjectedTextures",
-    graphicsViewDistance = "raidGraphicsViewDistance",
-    graphicsEnvironmentDetail = "raidGraphicsEnvironmentDetail",
-    graphicsGroundClutter = "raidGraphicsGroundClutter",
-}
-
--------------------------------------------------------------------------------
--- Quality ladder: level 1 (lightest) .. 10 (everything at its maximum)
--------------------------------------------------------------------------------
-local L = {
-    graphicsQuality           = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-    graphicsTextureResolution = { 0, 1, 1, 2, 2, 2, 2, 2, 2, 2 },
-    graphicsShadowQuality     = { 0, 1, 1, 2, 2, 3, 3, 4, 4, 5 },
-    graphicsLiquidDetail      = { 0, 1, 1, 1, 2, 2, 2, 3, 3, 3 },
-    graphicsPBRLiquidDetail   = { 0, 0, 0, 1, 1, 1, 1, 2, 2, 2 },
-    graphicsParticleDensity   = { 0, 1, 1, 2, 2, 3, 3, 3, 4, 4 },
-    graphicsSSAO              = { 0, 0, 1, 1, 2, 2, 3, 3, 4, 4 },
-    graphicsDepthEffects      = { 0, 0, 1, 1, 2, 2, 2, 3, 3, 3 },
-    graphicsComputeEffects    = { 0, 0, 1, 1, 2, 2, 3, 3, 4, 4 },
-    graphicsLightMode         = { 1, 1, 1, 2, 2, 2, 2, 3, 3, 3 },
-    graphicsSpellDensity      = { 0, 1, 1, 1, 1, 2, 2, 2, 2, 2 },
-    graphicsProjectedTextures = { 0, 0, 1, 1, 1, 1, 1, 1, 1, 1 },
-    graphicsViewDistance      = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-    graphicsEnvironmentDetail = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-    graphicsGroundClutter     = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-    groundEffectDensity       = { 16, 24, 32, 48, 64, 96, 128, 160, 208, 256 },
-    groundEffectDist          = { 70, 90, 110, 140, 170, 220, 280, 340, 420, 500 },
-    terrainLodDist            = { 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000 },
-    lodObjectFadeScale        = { 80, 90, 100, 100, 110, 120, 140, 160, 180, 200 },
-    lodObjectCullSize         = { 25, 22, 20, 18, 16, 14, 12, 10, 9, 8 },
-    doodadLodScale            = { 80, 90, 100, 100, 110, 120, 140, 160, 180, 200 },
-    ResampleAlwaysSharpen     = { 0, 0, 1, 1, 1, 1, 1, 1, 1, 1 },
-    ffxAntiAliasingMode       = { 1, 1, 2, 2, 4, 4, 4, 4, 4, 4 },
-    textureFilteringMode      = { 1, 2, 3, 3, 4, 4, 5, 5, 5, 5 },
-}
-FT.LADDER = L
-FT.MAX_LEVEL = 10
-
--------------------------------------------------------------------------------
--- Situations
--------------------------------------------------------------------------------
-FT.SITUATIONS = {
-    { id = "world",      name = "Open World",        offset = 0,  targetFrac = 0.45,
-      desc = "Questing and travel. Full draw distance, dense grass and long terrain detail; the scenery is the star here." },
-    { id = "city",       name = "Major City",        offset = -1, targetFrac = 0.35,
-      desc = "Capitals are crowded with players and props. One step lighter than Open World so busy streets stay smooth." },
-    { id = "dungeon",    name = "Dungeon / M+",      offset = 0,  targetFrac = 0.45,
-      desc = "Interiors hide the horizon, so detail goes into shadows, lighting and effects while staying responsive for pulls." },
-    { id = "raid",       name = "Raid",              offset = -2, targetFrac = 0.35,
-      desc = "Twenty-plus players casting at once. Lighter shadows and calmer spell density keep boss mechanics readable and frames steady." },
-    { id = "pvp",        name = "PvP / Battleground",offset = -1, targetFrac = 0.50,
-      desc = "Responsiveness first: a higher frame target with clear visuals, while keeping the look above the default presets." },
-    { id = "screenshot", name = "Screenshot / Max",  offset = 3,  targetFrac = 0.00,
-      desc = "Everything at its maximum for screenshots and sightseeing. Never auto-applied." },
-}
-FT.SIT_BY_ID = {}
-for i, s in ipairs(FT.SITUATIONS) do s.index = i; FT.SIT_BY_ID[s.id] = s end
-
--------------------------------------------------------------------------------
--- Hardware detection (in-game API + optional companion scan file)
--------------------------------------------------------------------------------
--- GPU tier patterns (checked in order). VRAM in GB where the model fixes it.
-local GPU_TABLE = {
-    { "RTX%s*5090", 5, 32 }, { "RTX%s*5080", 5, 16 }, { "RTX%s*4090", 5, 24 }, { "RTX%s*4080", 5, 16 },
-    { "RTX%s*5070%s*Ti", 5, 16 }, { "RX%s*7900", 5, 20 }, { "RX%s*9070%s*XT", 5, 16 },
-    { "RTX%s*5070", 4, 12 }, { "RTX%s*4070%s*Ti", 4, 12 }, { "RTX%s*4070", 4, 12 }, { "RTX%s*3090", 4, 24 },
-    { "RTX%s*3080%s*Ti", 4, 12 }, { "RTX%s*3080", 4, 10 }, { "RX%s*9070", 4, 16 }, { "RX%s*7800", 4, 16 },
-    { "RX%s*69%d0", 4, 16 }, { "RX%s*6800", 4, 16 }, { "RTX%s*2080%s*Ti", 3, 11 },
-    { "RTX%s*5060", 3, 8 }, { "RTX%s*4060%s*Ti", 3, 8 }, { "RTX%s*3070", 3, 8 }, { "RTX%s*3060%s*Ti", 3, 8 },
-    { "RTX%s*2080", 3, 8 }, { "RX%s*7700", 3, 12 }, { "RX%s*67%d0", 3, 12 }, { "Arc.*B580", 3, 12 }, { "Arc.*A770", 3, 16 },
-    { "RTX%s*4060", 2, 8 }, { "RTX%s*3060", 2, 12 }, { "RTX%s*3050", 2, 8 }, { "RTX%s*2070", 2, 8 }, { "RTX%s*2060", 2, 6 },
-    { "GTX%s*1080", 2, 8 }, { "GTX%s*1660", 2, 6 }, { "RX%s*7600", 2, 8 }, { "RX%s*66%d0", 2, 8 }, { "RX%s*5700", 2, 8 },
-    { "Arc.*A750", 2, 8 }, { "Arc.*A580", 2, 8 },
-    { "GTX%s*1070", 1, 8 }, { "GTX%s*1650", 1, 4 }, { "GTX%s*1060", 1, 6 }, { "RX%s*5[5-6]00", 1, 4 },
-    { "RX%s*5[78]0", 1, 8 }, { "RX%s*6500", 1, 4 },
-    { "Radeon%(TM%)%s*Graphics", 0, nil }, { "Radeon%s+Graphics", 0, nil }, { "Iris", 0, nil }, { "UHD", 0, nil }, { "Arc%(TM%)%s*Graphics", 0, nil },
-}
-local TIER_LEVEL = { [0] = 3, [1] = 5, [2] = 7, [3] = 8, [4] = 9, [5] = 10 }
-
-function FT.ClassifyGPU(name)
-    if type(name) ~= "string" or name == "" then return nil, nil end
-    for _, row in ipairs(GPU_TABLE) do
-        if name:find(row[1]) then return row[2], row[3] end
-    end
-    return nil, nil
+function ns.plain(v)
+	if issecretvalue and issecretvalue(v) then return nil end
+	return v
 end
 
--- Adapter names can carry an index suffix ("NVIDIA GeForce RTX 3080 [2]"); strip it.
-function FT.CleanAdapterName(n)
-    n = tostring(n or "")
-    n = n:gsub("%s*%[%d+%]", ""):gsub("%s*%(%d+%)%s*$", ""):gsub("^%s+", ""):gsub("%s+$", "")
-    return n
+function ns.InCombat()
+	local ok, combat = pcall(UnitAffectingCombat, "player")
+	return InCombatLockdown() or (ok and ns.plain(combat) and true) or false
 end
 
-local VIRTUAL_NAMES = { "[Vv]irtual", "^Meta", "Oculus", "Parsec", "Basic Render", "Basic Display", "Remote", "Mirage",
-    "[Ii]ndirect", "spacedesk", "DisplayLink", "Citrix", "Sunshine", "Microsoft" }
-function FT.IsVirtualAdapter(name)
-    for _, p in ipairs(VIRTUAL_NAMES) do if name:find(p) then return true end end
-    return false
+function ns.Get(cvar)
+	if not (C_CVar and C_CVar.GetCVar) then return nil end
+	local ok, value = pcall(C_CVar.GetCVar, cvar)
+	if ok then return ns.plain(value) end
 end
 
-local function readAdapters()
-    local list = {}
-    if C_VideoOptions and C_VideoOptions.GetGxAdapterInfo then
-        local ok, info = safecall(C_VideoOptions.GetGxAdapterInfo)
-        if ok and type(info) == "table" then
-            for _, a in ipairs(info) do
-                if type(a) == "table" and type(a.name) == "string" then
-                    local clean = FT.CleanAdapterName(a.name)
-                    local dup = false
-                    for _, e in ipairs(list) do if e.name == clean then dup = true end end
-                    if clean ~= "" and not dup then
-                        list[#list + 1] = { name = clean, lowPower = a.isLowPower and true or false, external = a.isExternal and true or false,
-                            virtual = FT.IsVirtualAdapter(clean) }
-                    end
-                end
-            end
-        end
-    end
-    return list
+-- A ring of DEBUG_CAP lines: once full, debugAt is the newest line's index. Put back in order at logout.
+local debugAt, lastDebug = 0, nil
+
+function ns.debug(fmt, ...)
+	local db = ns.db
+	if not (db and db.options.debug) then return end
+
+	local log = db.debugLog
+	-- GetTime() to the millisecond orders the lines of one frame against the loading screen's events.
+	lastDebug = date("%H:%M:%S ") .. string.format("%.3f ", GetTime()) .. string.format(fmt, ...)
+	if #log < DEBUG_CAP then
+		log[#log + 1] = lastDebug
+		return
+	end
+	debugAt = debugAt % DEBUG_CAP + 1
+	log[debugAt] = lastDebug
 end
 
-local function readScreen()
-    local w, h
-    if GetPhysicalScreenSize then
-        local ok, a, b = safecall(GetPhysicalScreenSize)
-        if ok and tonumber(a) and tonumber(b) then w, h = tonumber(a), tonumber(b) end
-    end
-    if (not w) and C_VideoOptions and C_VideoOptions.GetCurrentGameWindowSize then
-        local ok, v = safecall(C_VideoOptions.GetCurrentGameWindowSize)
-        if ok and type(v) == "table" and v.x then w, h = v.x, v.y end
-    end
-    return w, h
+local function unroll(log)
+	if debugAt == 0 or #log < DEBUG_CAP then return log end
+	local out = {}
+	for i = 1, #log do out[i] = log[(debugAt + i - 1) % #log + 1] end
+	return out
 end
 
-local function readMonitors()
-    local mons = {}
-    if GetMonitorCount and GetMonitorName then
-        local ok, n = safecall(GetMonitorCount)
-        if ok and tonumber(n) then
-            for i = 1, math.min(tonumber(n), 8) do
-                local ok2, nm = safecall(GetMonitorName, i)
-                mons[#mons + 1] = (ok2 and type(nm) == "string") and nm or ("Monitor " .. i)
-            end
-        end
-    end
-    return mons
+local blockedTold
+
+function ns.OnBlocked(event, addon, func)
+	ns.debug("%s addon=%s func=%s combat=%s", tostring(event), tostring(addon), tostring(func), tostring(InCombatLockdown()))
+	if addon ~= addonName or blockedTold then return end
+
+	blockedTold = true
+	ns.log("Blizzard blocked " .. tostring(func) .. ". Please /reload and report")
 end
 
--- Build the hardware picture. ext = WFAdaptiveGraphicsExternalScan (written by the optional companion).
-function FT.DetectHardware()
-    local hw = { source = {} }
-    local ext = type(WFAdaptiveGraphicsExternalScan) == "table" and WFAdaptiveGraphicsExternalScan or nil
-    hw.adapters = readAdapters()
-    -- Prefer a real graphics card: not virtual, known tier first, then not low-power.
-    local gpuName, bestScore
-    for _, a in ipairs(hw.adapters) do
-        local tier = FT.ClassifyGPU(a.name)
-        local score = (a.virtual and -100 or 0) + (a.lowPower and -10 or 0) + (tier and (tier * 10 + 5) or 0)
-        if not bestScore or score > bestScore then gpuName, bestScore = a.name, score end
-    end
-    if ext and type(ext.gpu) == "table" and ext.gpu.name then
-        local extName = FT.CleanAdapterName(ext.gpu.name)
-        local chosenIsReal = gpuName and not FT.IsVirtualAdapter(gpuName)
-        if not gpuName or not chosenIsReal or (not FT.ClassifyGPU(gpuName) and FT.ClassifyGPU(extName)) then gpuName = extName end
-        hw.vramGB = tonumber(ext.gpu.vramGB)
-        hw.driver = ext.gpu.driver
-        hw.source.vram = "companion scan"
-    end
-    hw.gpu = gpuName or "Unknown GPU"
-    local tier, vram = FT.ClassifyGPU(hw.gpu)
-    hw.tier = tier
-    if not hw.vramGB and vram then hw.vramGB = vram; hw.source.vram = "GPU model table" end
+-- Replaced by Panel.lua; the compartment globals too.
+function ns.TogglePanel() ns.log("window not loaded") end
 
-    hw.width, hw.height = readScreen()
-    hw.monitors = readMonitors()
-    if ext and type(ext.monitors) == "table" and ext.monitors[1] then
-        local p = ext.monitors[1]
-        hw.refresh = tonumber(p.hz)
-        hw.source.refresh = "companion scan"
-        if not hw.width and p.width then hw.width, hw.height = tonumber(p.width), tonumber(p.height) end
-        hw.extMonitors = ext.monitors
-    end
-    if ext then
-        hw.cpu = ext.cpu; hw.ramGB = tonumber(ext.ramGB); hw.hdr = ext.hdr; hw.hags = ext.hags
-        hw.gameMode = ext.gameMode; hw.warnings = ext.warnings; hw.scanTime = ext.scanTime
-        hw.gpuLog = ext.gpuLog
-        if type(ext.lastBackup) == "table" then hw.lastBackup = ext.lastBackup end
-    end
-    if type(WFAdaptiveGraphicsGpuLog) == "table" then hw.gpuLog = WFAdaptiveGraphicsGpuLog end
-    return hw
+-- Replaced by Panel/WhatsNew.lua.
+function ns.ShowWhatsNew() ns.log("window not loaded") end
+
+-- Replaced by the report window; without it the report goes to chat.
+function ns.ShowReport(text)
+	ns.log("report (the window is not loaded):")
+	for line in text:gmatch("[^\n]+") do print(line) end
 end
 
--------------------------------------------------------------------------------
--- Profile generation
--------------------------------------------------------------------------------
--- settings: { refresh = number, levelBias = number }, db = saved variables (for user offsets)
-function FT.FrameCap(refresh)
-    refresh = tonumber(refresh) or 60
-    return clamp(round(refresh) - 3, 30, 240)
+function WildFPS_OnCompartmentClick() ns.TogglePanel() end
+function WildFPS_OnCompartmentEnter() end
+function WildFPS_OnCompartmentLeave() end
+
+ns.On("PLAYER_REGEN_DISABLED", function() ns.Fire("FSG_COMBAT_START") end)
+ns.On("PLAYER_REGEN_ENABLED", function() ns.Fire("FSG_COMBAT_END") end)
+ns.On("ADDON_ACTION_BLOCKED", function(addon, func) ns.OnBlocked("ADDON_ACTION_BLOCKED", addon, func) end)
+ns.On("ADDON_ACTION_FORBIDDEN", function(addon, func) ns.OnBlocked("ADDON_ACTION_FORBIDDEN", addon, func) end)
+
+local function asTable(value) return type(value) == "table" and value or {} end
+-- value - value is NaN for NaN and for an infinity.
+local function finite(value) return type(value) == "number" and value - value == 0 end
+local function bool(value, default) if type(value) == "boolean" then return value end return default end
+local function within(value, min, max, default) return finite(value) and value >= min and value <= max and value or default end
+
+ns.SMART_TARGET, ns.SMART_FLOOR = { 20, 240, 60 }, { 0.33, 1.0, 0.75 }
+ns.SMART_SCALE_MAX = { 1.0, 2.0, 1.0 }
+local LOCATION_KEYS = { "city", "outdoor", "dungeon", "raid", "battleground", "arena" }
+local OVERRIDE_PATTERNS = { "^map:%d+$", "^instance:%d+$" }
+-- Not in the Catalog (never in a profile or preset) but written by Apply, Smart's Cap FPS at my target and Find my best settings,
+-- so restorable.
+local EXTRA_CVARS = { "useTargetFPS", "maxFPS", "useMaxFPS" }
+ns.EXTRA_CVARS = EXTRA_CVARS
+-- Smart.lua's GOALS and PACES keys; engine_spec checks that both lists still agree.
+local GOALS = { fps = true, balanced = true, fidelity = true, battery = true }
+local PACES = { aggressive = true, balanced = true, smooth = true }
+local DEFAULT_GOAL, DEFAULT_PACE = "balanced", "balanced"
+local NOTIFICATIONS = { "announce", "suggest", "smartNotice", "notifyProfile", "chatLog", "chatLogSmart" }
+local NAME_MAX = 32
+
+-- text cut to max bytes, without a letter whose UTF-8 bytes the cut split.
+function ns.Cut(text, max)
+	text = text:sub(1, max)
+	local lead = text:find("[\192-\255][\128-\191]*$")
+	if not lead then return text end
+	local byte = text:byte(lead)
+	local need = byte >= 240 and 4 or byte >= 224 and 3 or 2
+	return #text - lead + 1 < need and text:sub(1, lead - 1) or text
 end
 
-function FT.TargetFPS(sit, cap)
-    if sit.targetFrac <= 0 then return 30 end
-    local t = math.floor(cap * sit.targetFrac)
-    local floorT = math.min(cap, 60)
-    if t < floorT then t = floorT end
-    return t
+local function overrideKey(key)
+	if type(key) ~= "string" then return false end
+	for _, pattern in ipairs(OVERRIDE_PATTERNS) do
+		if key:find(pattern) then return true end
+	end
+	return false
 end
 
-function FT.BaseLevel(hw, originalQuality)
-    local level
-    if hw.tier ~= nil then
-        level = TIER_LEVEL[hw.tier] or 7
-    else
-        local q = tonumber(originalQuality)
-        level = q and clamp(q + 1, 3, 9) or 7
-    end
-    local mp = (hw.width and hw.height) and (hw.width * hw.height / 1e6) or nil
-    if mp then
-        if mp > 12 then level = level - 2
-        elseif mp > 7.5 then level = level - 1
-        elseif mp < 2.2 then level = level + 1 end
-    end
-    if hw.vramGB and hw.vramGB <= 4 then level = level - 1 end
-    return clamp(level, 1, FT.MAX_LEVEL)
+-- Keeps known cvars on their Catalog grid inside the static range (this machine's own range applies at use); drops
+-- the rest.
+local function repairValues(values, path, fix)
+	local out = {}
+	for cvar, value in pairs(asTable(values)) do
+		local kept = type(cvar) == "string" and ns.Catalog.Repair(cvar, tonumber(value))
+		local entry = kept and ns.Catalog.Get(cvar)
+		if entry then out[entry.cvar] = kept end
+		if kept ~= value then fix(path .. "." .. tostring(cvar)) end
+	end
+	return out
 end
 
-function FT.LevelValues(level, hw, sitId)
-    level = clamp(level, 1, FT.MAX_LEVEL)
-    local v = {}
-    for key, arr in pairs(L) do v[key] = arr[level] end
-    v.groundEffectFade = round(v.groundEffectDist * 0.74)
-    -- VRAM guards
-    local vram = hw and hw.vramGB
-    if vram then
-        if vram < 3 then v.graphicsTextureResolution = 0
-        elseif vram <= 4 then v.graphicsTextureResolution = math.min(v.graphicsTextureResolution, 1) end
-        if vram <= 6 then
-            v.groundEffectDensity = math.min(v.groundEffectDensity, 160)
-            v.graphicsShadowQuality = math.min(v.graphicsShadowQuality, 4)
-        end
-    end
-    -- Situation flavour
-    if sitId == "raid" then
-        v.graphicsSpellDensity = math.min(v.graphicsSpellDensity, 1)
-    elseif sitId == "city" then
-        v.groundEffectDensity = round(v.groundEffectDensity * 0.75)
-    end
-    v.RenderScale = 1
-    v.useTargetFPS = 0
-    v.useMaxFPS = 1
-    v.vsync = 0      -- the frame cap does the pacing; vsync only adds input lag
-    return v
+-- Locks are new in 1.1.1: kept for Catalog cvars set to true, the rest dropped without a repaired line.
+local function cleanLocks(locks)
+	local out = {}
+	for cvar, on in pairs(asTable(locks)) do
+		local entry = on == true and type(cvar) == "string" and ns.Catalog.Get(cvar)
+		if entry then out[entry.cvar] = true end
+	end
+	return next(out) and out or nil
 end
 
--- Returns profiles[sitId] = { level, cap, target, values, desc }
-function FT.GenerateProfiles(hw, settings, db)
-    local profiles = {}
-    local cap = FT.FrameCap(settings and settings.refresh)
-    local base = FT.BaseLevel(hw, settings and settings.originalQuality)
-    local offsets = (db and db.levelOffsets) or {}
-    local custom = (db and db.custom) or {}
-    for _, sit in ipairs(FT.SITUATIONS) do
-        local level = clamp(base + sit.offset + (offsets[sit.id] or 0), 1, FT.MAX_LEVEL)
-        if sit.id == "screenshot" then level = FT.MAX_LEVEL end
-        local values = FT.LevelValues(level, hw, sit.id)
-        values.maxFPS = cap
-        if type(custom[sit.id]) == "table" then
-            for k, val in pairs(custom[sit.id]) do
-                if FT.CVAR_BY_KEY[k] and k ~= "RenderScale" then values[k] = val end
-            end
-        end
-        profiles[sit.id] = { id = sit.id, name = sit.name, level = level, cap = cap,
-            target = FT.TargetFPS(sit, cap), values = values, desc = sit.desc }
-    end
-    return profiles, base, cap
+local function repairProfiles(db, fix, newer)
+	local profiles = {}
+	for id, profile in pairs(db.profiles) do
+		if type(id) ~= "string" or type(profile) ~= "table" then
+			fix("profiles." .. tostring(id))
+		else
+			local name = type(profile.name) == "string" and profile.name:match("^%s*(.-)%s*$") or ""
+			if name == "" then name = id == "default" and "Default" or id end
+			profiles[id] = { id = id, name = ns.Cut(name, NAME_MAX), values = newer and asTable(profile.values) or repairValues(profile.values, "profiles." .. id, fix), locks = cleanLocks(profile.locks) }
+		end
+	end
+	if not profiles.default then fix("profiles.default") end
+	profiles.default = profiles.default or { id = "default", name = "Default", values = {} }
+	profiles.default.name = "Default"
+	db.profiles = profiles
+
+	local order, seen = { "default" }, { default = true }
+	for _, id in ipairs(asTable(db.profileOrder)) do
+		if profiles[id] and not seen[id] then order[#order + 1], seen[id] = id, true end
+	end
+	local rest = {}
+	for id in pairs(profiles) do if not seen[id] then rest[#rest + 1] = id end end
+	table.sort(rest)
+	for _, id in ipairs(rest) do order[#order + 1] = id end
+	db.profileOrder = order
+
+	-- nextId stays above every "pN" id so Create never reuses one.
+	local nextId = finite(db.nextId) and db.nextId >= 1 and math.floor(db.nextId) or 1
+	for id in pairs(profiles) do
+		local n = tonumber(id:match("^p(%d+)$"))
+		if n and n >= nextId then nextId = n + 1 end
+	end
+	db.nextId = nextId
 end
 
--------------------------------------------------------------------------------
--- Comparison helpers
--------------------------------------------------------------------------------
-function FT.Same(a, b)
-    if a == nil or b == nil then return a == b end
-    local na, nb = tonumber(a), tonumber(b)
-    if na and nb then return math.abs(na - nb) < 0.0005 end
-    return tostring(a) == tostring(b)
+local function repairMappings(db, fix)
+	local locations, profiles = {}, db.profiles
+	for _, key in ipairs(LOCATION_KEYS) do
+		local id = asTable(db.locations)[key]
+		if profiles[id] and id ~= "default" then locations[key] = id end
+		if id ~= nil and locations[key] == nil and id ~= "default" then fix("locations." .. key) end
+	end
+	db.locations = locations
+
+	local overrides = {}
+	for key, entry in pairs(asTable(db.overrides)) do
+		if overrideKey(key) and type(entry) == "table" and profiles[entry.profile] then
+			overrides[key] = { profile = entry.profile, name = type(entry.name) == "string" and entry.name or key }
+		else
+			fix("overrides." .. tostring(key))
+		end
+	end
+	db.overrides = overrides
+
+	if db.held ~= nil and not (type(db.held) == "string" and profiles[db.held]) then
+		fix("held")
+		db.held = nil
+	end
 end
 
-function FT.ReadManaged()
-    local cur = {}
-    for _, c in ipairs(FT.CVARS) do cur[c.key] = FT.GetCVar(c.key) end
-    return cur
+-- older: saved by a version before smart.targetChosen, so a saved Smart table's target counts as chosen.
+local function repairSmart(db, fix, older)
+	local smart = asTable(db.smart)
+	if older and smart.targetChosen == nil then smart.targetChosen = true end
+	smart.targetChosen = smart.targetChosen == true or nil
+	local target, floor = ns.SMART_TARGET, ns.SMART_FLOOR
+	smart.enabled = bool(smart.enabled, false)
+	smart.target = within(smart.target, target[1], target[2], target[3])
+	smart.scaleFloor = within(smart.scaleFloor, floor[1], floor[2], floor[3])
+	local top = ns.SMART_SCALE_MAX
+	smart.scaleMax = within(smart.scaleMax, top[1], top[2], top[3])
+	-- 1.0.0's Eco goal is Battery Saver (1.1.0): a rename, not damage, so no "repaired" line.
+	if smart.goal == "eco" then smart.goal = "battery" end
+	smart.capAtTarget = smart.capAtTarget == true or nil
+	smart.raidSetWas = smart.raidSetWas == true or nil
+	smart.measureOffered = smart.measureOffered == true or nil
+	if smart.goal ~= nil and not GOALS[smart.goal] then fix("smart.goal") end
+	smart.goal = GOALS[smart.goal] and smart.goal or DEFAULT_GOAL
+	if smart.pace ~= nil and not PACES[smart.pace] then fix("smart.pace") end
+	smart.pace = PACES[smart.pace] and smart.pace or DEFAULT_PACE
+	if smart.goals ~= nil and type(smart.goals) ~= "table" then fix("smart.goals") end
+	local goals, known = {}, {}
+	for _, key in ipairs(LOCATION_KEYS) do known[key] = true end
+	for key, goal in pairs(asTable(smart.goals)) do
+		if goal == "eco" then goal = "battery" end
+		if known[key] and GOALS[goal] then goals[key] = goal else fix("smart.goals." .. tostring(key)) end
+	end
+	smart.goals = goals
+	local ceiling = smart.ceiling
+	local validCeiling = type(ceiling) == "table" and finite(ceiling.fps) and ceiling.fps > 0 and finite(ceiling.t)
+	if ceiling ~= nil and not validCeiling then fix("smart.ceiling") end
+	smart.ceiling = validCeiling and { fps = ceiling.fps, t = ceiling.t, confirmed = ceiling.confirmed == true or nil } or nil
+	-- Smart's own stores: only their shape is repaired here.
+	for _, key in ipairs({ "areas", "gains" }) do
+		if smart[key] ~= nil and type(smart[key]) ~= "table" then fix("smart." .. key) end
+		local kept = {}
+		for k, v in pairs(asTable(smart[key])) do
+			if type(v) == "table" then kept[k] = v else fix("smart." .. key .. "." .. tostring(k)) end
+		end
+		smart[key] = kept
+	end
+	db.smart = smart
 end
 
--- What the live game should look like right now for a situation: its profile, with the active
--- Adaptive step and any values the client insisted on layered on top. Compare, Overview and the
--- drift warning all use this one reference.
-function FT.ExpectedValues(id)
-    local db = FT.db
-    id = id or (db and db.activeSituation)
-    local p = id and FT.profiles and FT.profiles[id]
-    if not p then return nil end
-    local v = {}
-    for k, x in pairs(p.values) do v[k] = x end
-    if db and id == db.activeSituation then
-        local st = FT.adapt
-        if st and st.sit == id and (st.depth or 0) > 0 and FT.AdaptValues then
-            for k, x in pairs(FT.AdaptValues(p, st.depth, FT.hw)) do v[k] = x end
-        end
-        local adj = db.lastApply and db.lastApply.sit == id and db.lastApply.adjusted
-        if type(adj) == "table" then for k, x in pairs(adj) do v[k] = x end end
-    end
-    return v, p
+-- Captured once at the first load; a cvar the Catalog gains later is added, an existing value is never rewritten.
+local function captureOriginal(db)
+	local original = {}
+	for cvar, value in pairs(asTable(db.original)) do
+		if type(cvar) == "string" and type(value) == "string" then original[cvar] = value end
+	end
+	for _, entry in ipairs(ns.Catalog.LIST) do
+		local cvar = entry.cvar
+		original[cvar] = original[cvar] or ns.Get(cvar)
+	end
+	for _, cvar in ipairs(EXTRA_CVARS) do original[cvar] = original[cvar] or ns.Get(cvar) end
+	db.original = original
 end
 
--- Rows for the Compare tab: { key, label, live, profile, expected, original, drift }
--- drift = live differs from what is expected (the active situation) or from the profile (any other).
-function FT.Diff(profile, original, expected)
-    local rows = {}
-    for _, c in ipairs(FT.CVARS) do
-        local live = FT.GetCVar(c.key)
-        local want = profile and profile.values and profile.values[c.key]
-        local exp = expected and expected[c.key]
-        if exp == nil then exp = want end
-        local orig = original and original[c.key]
-        rows[#rows + 1] = { key = c.key, label = c.label, live = live, profile = want, expected = exp, original = orig,
-            drift = (exp ~= nil and live ~= nil and not FT.Same(live, exp)) }
-    end
-    return rows
+-- A first install starts at the running version and sees nothing. Data saved before What's new existed has no
+-- news key: it starts at the last release without the window, so the player sees this version's notes once.
+-- A dev build has no version to store and leaves db.news alone.
+local NEWS_BASELINE = "1.0.0-beta.2"
+local function repairNews(db, fresh, fix)
+	local running = ns.News and ns.News.Running()
+	if not running then return end
+	local news = db.news
+	if news ~= nil and type(news) ~= "table" then fix("news") end
+	news = asTable(news)
+	-- A seen the version order can't read would hide every update for good: it counts as missing.
+	local valid = ns.News.Compare(news.seen, news.seen) ~= nil
+	if news.seen ~= nil and not valid then fix("news.seen") end
+	if news.never ~= nil and news.never ~= true then fix("news.never") end
+	local seen = valid and news.seen or (fresh and running or NEWS_BASELINE)
+	db.news = { seen = seen, never = news.never == true or nil }
 end
 
--------------------------------------------------------------------------------
--- Situation detection
--------------------------------------------------------------------------------
-local CAPITAL_MAPS = { [84]=true,[85]=true,[86]=true,[87]=true,[88]=true,[89]=true,[90]=true,[103]=true,[110]=true,
-    [1453]=true,[1454]=true,[1455]=true,[1456]=true,[1457]=true,[1458]=true,[1947]=true,[1954]=true }
-local CAPITAL_NAMES = { ["Stormwind City"]=true, ["Orgrimmar"]=true, ["Ironforge"]=true, ["Undercity"]=true,
-    ["Thunder Bluff"]=true, ["Darnassus"]=true, ["The Exodar"]=true, ["Silvermoon City"]=true, ["Shattrath City"]=true, ["Dalaran"]=true }
-
-function FT.DetectSituation()
-    if IsInInstance then
-        local ok, inInst, instType = safecall(IsInInstance)
-        if ok and inInst then
-            if instType == "raid" then return "raid" end
-            if instType == "party" or instType == "scenario" then return "dungeon" end
-            if instType == "pvp" or instType == "arena" then return "pvp" end
-        end
-    end
-    local mapID
-    if C_Map and C_Map.GetBestMapForUnit then
-        local ok, id = safecall(C_Map.GetBestMapForUnit, "player")
-        if ok then mapID = id end
-    end
-    if mapID and CAPITAL_MAPS[mapID] then return "city" end
-    if GetRealZoneText then
-        local ok, zone = safecall(GetRealZoneText)
-        if ok and zone and CAPITAL_NAMES[zone] then return "city" end
-    end
-    return "world"
+local function copyTable(value)
+	if type(value) ~= "table" then return value end
+	local out = {}
+	for k, v in pairs(value) do out[k] = copyTable(v) end
+	return out
 end
 
--------------------------------------------------------------------------------
--- Apply / verify
--------------------------------------------------------------------------------
--- Applies values in two phases (preset first, then individual settings) and
--- reads every value back. callback(result) gets { applied, adjusted = {key={req,got}}, failed }.
-function FT.ApplyValues(values, label, callback)
-    if InCombatLockdown and InCombatLockdown() then
-        if callback then callback({ blocked = "combat" }) end
-        return false
-    end
-    local result = { applied = 0, adjusted = {}, failed = {}, retried = {}, label = label }
-    local function mismatches()
-        local bad = {}
-        for _, c in ipairs(FT.CVARS) do
-            local v = values[c.key]
-            if v ~= nil then
-                local got = FT.GetCVar(c.key)
-                if got ~= nil and not FT.Same(got, v) then bad[#bad + 1] = c.key end
-            end
-        end
-        return bad
-    end
-    -- 1. the preset first (the client may rewrite many individual settings when it changes)
-    if values.graphicsQuality ~= nil then
-        if FT.SetCVar("graphicsQuality", values.graphicsQuality) then result.applied = result.applied + 1
-        else result.failed[#result.failed + 1] = "graphicsQuality" end
-    end
-    -- 2. the individual settings, after the preset has settled
-    After(0.5, function()
-        for _, c in ipairs(FT.CVARS) do
-            local v = values[c.key]
-            if c.key ~= "graphicsQuality" and v ~= nil then
-                if FT.SetCVar(c.key, v) then result.applied = result.applied + 1
-                else result.failed[#result.failed + 1] = c.key end
-            end
-        end
-        -- 3. verify; anything the client changed behind our back gets written once more
-        After(1.0, function()
-            for _, k in ipairs(mismatches()) do
-                result.retried[k] = true
-                FT.SetCVar(k, values[k])
-            end
-            -- 4. final verify; what is still different is the client's own choice
-            After(1.0, function()
-                for _, k in ipairs(mismatches()) do
-                    result.adjusted[k] = { req = tostring(values[k]), got = tostring(FT.GetCVar(k)), retried = result.retried[k] and true or false }
-                end
-                if callback then callback(result) end
-            end)
-        end)
-    end)
-    return true
+-- Repairs whatever the SavedVariables hold into the current shape; other top-level keys stay untouched.
+local function loadDB()
+	-- WildFPS 2.0.0 stored another addon's settings under WildFPSDB (its version was a string): skip those.
+	local stored = rawget(_G, "WildFPSDB")
+	if type(stored) == "table" and type(stored.version) == "string" then stored = nil end
+	-- A first run of WildFPS 3 copies the settings saved by Forever Smart Graphics once.
+	if type(stored) ~= "table" or next(stored) == nil then
+		local legacy = rawget(_G, "ForeverSmartGraphicsDB")
+		if type(legacy) == "table" and next(legacy) ~= nil and type(legacy.version) ~= "string" then stored = copyTable(legacy) end
+	end
+	local db = asTable(stored)
+	local fresh = next(db) == nil
+	local version = db.version
+	if type(version) ~= "number" or version < 1 or version % 1 ~= 0 then db.version = fresh and VERSION or 1 end
+	local older = type(db.smart) == "table" and db.version < 2
+	-- A newer version's profile values may use cvars or ranges this one doesn't know: kept as they are.
+	local newer = db.version > VERSION
+	if newer then ns.log("these settings were saved by a newer version of WildFPS; some may be ignored") end
+
+	local fixes = {}
+	local function fix(what) fixes[#fixes + 1] = what end
+	for _, key in ipairs({ "options", "profiles", "locations", "overrides", "smart", "overridden", "debugLog" }) do
+		if db[key] ~= nil and type(db[key]) ~= "table" then fix(key) end
+		db[key] = asTable(db[key])
+	end
+
+	local options = db.options
+	options.switching = bool(options.switching, true)
+	options.debug = options.debug == true
+	-- Every notification is off until the player turns it on.
+	for _, key in ipairs(NOTIFICATIONS) do options[key] = bool(options[key], false) end
+	-- The minimap FPS box pulsing on a change: the one quiet signal, on by default.
+	options.fpsPulse = bool(options.fpsPulse, true)
+	local minimap = asTable(options.minimap)
+	options.minimap = { shown = bool(minimap.shown, true), angle = finite(minimap.angle) and minimap.angle % 360 or 200 }
+	-- The performance monitor's alert icon and pop-up alerts: both on by default.
+	options.monitorIcon = bool(options.monitorIcon, true)
+	options.monitorAlerts = bool(options.monitorAlerts, true)
+	-- Saved top-left corners (UIParent units from the bottom left) of the movable alert icon and FPS readout.
+	local function validCorner(value) return type(value) == "table" and finite(value.x) and finite(value.y) end
+	if options.monitorIconPos ~= nil and not validCorner(options.monitorIconPos) then fix("options.monitorIconPos") end
+	if options.fpsPos ~= nil and not validCorner(options.fpsPos) then fix("options.fpsPos") end
+	options.monitorIconPos = validCorner(options.monitorIconPos) and { x = options.monitorIconPos.x, y = options.monitorIconPos.y } or nil
+	options.fpsPos = validCorner(options.fpsPos) and { x = options.fpsPos.x, y = options.fpsPos.y } or nil
+	local pos = options.calibratePos
+	local validPos = type(pos) == "table" and type(pos.point) == "string" and finite(pos.x) and finite(pos.y)
+	if pos ~= nil and not validPos then fix("options.calibratePos") end
+	options.calibratePos = validPos and { point = pos.point, x = pos.x, y = pos.y } or nil
+
+	local log, kept = db.debugLog, {}
+	for i = math.max(1, #log - DEBUG_CAP + 1), #log do if type(log[i]) == "string" then kept[#kept + 1] = log[i] end end
+	db.debugLog = kept
+
+	-- What this machine refused or capped is found again every session: a driver, a display or a window size may
+	-- differ from the last one.
+	db.unsupported, db.limits, db.limitSides = {}, {}, {}
+
+	local overridden = {}
+	for cvar, on in pairs(db.overridden) do
+		local entry = on == true and ns.Catalog.Get(cvar)
+		if entry and entry.group == "hidden" then overridden[entry.cvar] = true else fix("overridden." .. tostring(cvar)) end
+	end
+	db.overridden = overridden
+
+	-- Bind places (where the hearth leads): noted again when the player rests there, so a bad entry is dropped without a word.
+	local bindPlaces = {}
+	for name, place in pairs(asTable(db.bindPlaces)) do
+		local valid = type(name) == "string" and type(place) == "table" and type(place.key) == "string" and place.key:find("^map:%d+$")
+		if valid and (place.kind == "city" or place.kind == "outdoor") then bindPlaces[name] = { key = place.key, kind = place.kind } end
+	end
+	db.bindPlaces = bindPlaces
+
+	captureOriginal(db)
+	repairProfiles(db, fix, newer)
+	repairMappings(db, fix)
+	repairSmart(db, fix, older)
+	repairNews(db, fresh, fix)
+	if not newer then db.version = VERSION end
+	WildFPSDB = db
+	-- A first install builds every table from nothing: that's not a repair.
+	return db, fresh and {} or fixes, fresh
 end
 
-function FT.RaidSlotValues(values)
-    local out = {}
-    for base, raidKey in pairs(FT.RAID_SLOT) do
-        local v = values[base]
-        if v ~= nil then
-            if raidKey == "raidGraphicsSpellDensity" then v = math.min(tonumber(v) or 1, 1) end
-            out[raidKey] = v
-        end
-    end
-    return out
+ns.On("ADDON_LOADED", function(name)
+	if name ~= addonName then return end
+
+	local db, fixes, fresh = loadDB()
+	ns.db = db
+	if fresh then ns.log("is ready. Type /wildfps to open it.") end
+	for _, what in ipairs(fixes) do ns.debug("db repaired %s", what) end
+	if #fixes > 0 then ns.log(string.format("repaired %d damaged saved setting%s", #fixes, #fixes == 1 and "" or "s")) end
+	ns.Fire("FSG_READY")
+end)
+
+ns.On("PLAYER_LOGOUT", function()
+	if not ns.db then return end
+	ns.db.debugLog = unroll(ns.db.debugLog)
+	debugAt = 0
+end)
+
+local HELP = "/wildfps opens the window (so do /wfps, /wf, /fsg, the addon compartment and the minimap button). Commands: status"
+	.. " | use <profile name> (that profile everywhere) | profile <name>|auto|toggle <name> (hold a profile, for macros)"
+	.. " | restore (your original settings; WildFPS turns off) | applynow (a waiting texture change)"
+	.. " | smart on|off | goal <performance|balanced|fidelity|battery> | cap on|off (cap FPS at your target) | goal <location> <goal|default> | pace <aggressive|balanced|smooth>"
+	.. " | target <fps> | floor <percent> | maxscale <percent> | findbest <fps> | finish | stop (Find my best settings)"
+	.. " | measure (what each setting costs on this computer) | report (text for a bug report)"
+	.. " | monitor (performance monitor) | monitor on|off (stutter monitoring)"
+	.. " | log on|off (settings changes in chat) | log smart on|off (Smart mode steps too) | whatsnew (what changed in this version) | debug on|off | selftest | help"
+
+function ns.commands.help() ns.log(HELP) end
+
+function ns.commands.whatsnew()
+	local news = ns.db.news
+	if type(news) == "table" and news.never then
+		news.never = nil
+		ns.log("What's new is on again: it opens after each update.")
+	end
+	if not ns.NEWS then return ns.log("Nothing new for players in this version.") end
+	ns.ShowWhatsNew()
 end
 
--------------------------------------------------------------------------------
--- Benchmark statistics
--------------------------------------------------------------------------------
--- frameTimes: array of seconds per frame. Returns avg FPS, 1% low FPS, median ms, p99 ms, spread ms.
-function FT.BenchStats(frameTimes)
-    local n = #frameTimes
-    if n < 10 then return nil end
-    local total = 0
-    local sorted = {}
-    for i = 1, n do total = total + frameTimes[i]; sorted[i] = frameTimes[i] end
-    table.sort(sorted)
-    local function pct(p) local idx = clamp(math.ceil(n * p), 1, n); return sorted[idx] end
-    local p50, p99 = pct(0.50), pct(0.99)
-    -- 1% low: average FPS over the slowest 1% of frames
-    local worstCount = math.max(1, math.floor(n * 0.01))
-    local worstTotal = 0
-    for i = n - worstCount + 1, n do worstTotal = worstTotal + sorted[i] end
-    return {
-        frames = n, seconds = total,
-        avg = n / total,
-        low1 = worstCount / worstTotal,
-        p50ms = p50 * 1000, p99ms = p99 * 1000,
-        spreadms = (p99 - p50) * 1000,
-    }
+function ns.commands.debug(args)
+	local on = args[1] == "on"
+	if not on and args[1] ~= "off" then return ns.log("debug log is " .. (ns.db.options.debug and "on" or "off")) end
+
+	ns.db.options.debug = on
+	ns.log("debug log " .. (on and "on (WildFPSDB.debugLog)" or "off"))
 end
 
--- Suggest a step: +1 when comfortably above target, -1 when below.
-function FT.Suggest(stats, profile)
-    if not stats or not profile then return 0, "No data." end
-    local target = profile.target
-    if profile.id == "screenshot" then return 0, "Screenshot / Max is not tuned by benchmark." end
-    if stats.avg < target or stats.low1 < target * 0.6 then
-        if profile.level > 1 then return -1, string.format("Average %.0f FPS (1%% low %.0f) is below the %d FPS target. Step down one level.", stats.avg, stats.low1, target) end
-        return 0, "Already at the lightest level."
-    end
-    if stats.avg >= target * 1.3 and stats.low1 >= target then
-        if profile.level < FT.MAX_LEVEL then return 1, string.format("Average %.0f FPS (1%% low %.0f) is well above the %d FPS target. Step up one level for better visuals.", stats.avg, stats.low1, target) end
-        return 0, "Already at the maximum level."
-    end
-    return 0, string.format("Average %.0f FPS (1%% low %.0f) holds the %d FPS target. Keep this level.", stats.avg, stats.low1, target)
+-- /fsg log on|off: every change in chat; /fsg log smart on|off: Smart mode's own steps too.
+function ns.commands.log(args)
+	local smart = args[1] == "smart"
+	local key, what, word = smart and "chatLogSmart" or "chatLog", smart and "Smart mode changes in chat" or "change log in chat", args[smart and 2 or 1]
+	if word ~= "on" and word ~= "off" then return ns.log(what .. " is " .. (ns.db.options[key] and "on" or "off")) end
+
+	ns.db.options[key] = word == "on"
+	ns.log(what .. " " .. word)
 end
 
--------------------------------------------------------------------------------
--- Saved variables
--------------------------------------------------------------------------------
-function FT.InitDB()
-    -- One-time copy of settings saved by the old WoW Forever Adaptive Graphics addon.
-    local legacy = rawget(_G, "WFAdaptiveGraphicsDB")
-    if type(WildFPSDB) ~= "table" and type(legacy) == "table" then WildFPSDB = legacy end
-    WildFPSDB = type(WildFPSDB) == "table" and WildFPSDB or {}
-    local db = WildFPSDB
-    db.version = FT.VERSION
-    db.levelOffsets = db.levelOffsets or {}
-    db.custom = db.custom or {}
-    db.benchRuns = db.benchRuns or {}
-    db.snapshots = db.snapshots or {}
-    db.adjusted = db.adjusted or {}
-    db.minimap = db.minimap or { angle = 215, hide = false }
-    db.fpsMinimap = db.fpsMinimap or {}
-    if db.autoSwitch == nil then db.autoSwitch = true end    -- fully automatic by default (toggle in Overview)
-    if db.notify == nil then db.notify = true end
-    if db.adaptive == nil then db.adaptive = true end
-    db.log = db.log or {}
-    db.cpuLimited = db.cpuLimited or {}
-    if db.logTab == nil then db.logTab = true end
-    if db.chatLevel ~= "off" and db.chatLevel ~= "summary" and db.chatLevel ~= "verbose" then db.chatLevel = "summary" end        -- Adaptive mode on by default (toggle in Overview)
-    FT.db = db
-    return db
+-- The game's own profiler (ms): the average over its last 60 frames and the peak since startup; nil without it.
+local RECENT, PEAK = 1, 4
+function ns.AddonCost()
+	local profiler = C_AddOnProfiler
+	if not (profiler and type(profiler.GetAddOnMetric) == "function") then return nil end
+	if type(profiler.IsEnabled) == "function" then
+		local ok, on = pcall(profiler.IsEnabled)
+		if ok and ns.plain(on) == false then return nil end
+	end
+	local metric = Enum and Enum.AddOnProfilerMetric or {}
+	local function read(which, fallback)
+		local ok, value = pcall(profiler.GetAddOnMetric, addonName, which or fallback)
+		return ok and tonumber(ns.plain(value)) or nil
+	end
+	local average = read(metric.RecentAverageTime, RECENT)
+	if average then return average, read(metric.PeakTime, PEAK) end
 end
 
--- Capture the player's graphics settings before WildFPS ever changes them.
-function FT.CaptureOriginal()
-    local db = FT.db
-    if db.original then
-        -- Settings this addon did not manage in an earlier version were never written by it, so their live
-        -- value is still the player's own: record it so Restore can cover them too.
-        local added = false
-        for _, c in ipairs(FT.CVARS) do
-            if db.original[c.key] == nil then
-                local live = FT.GetCVar(c.key)
-                local touched = db.lastApply and type(db.lastApply.readback) == "table" and db.lastApply.readback[c.key] ~= nil
-                if live ~= nil and not touched then db.original[c.key] = live; added = true end
-            end
-        end
-        return added
-    end
-    local snap = {}
-    for _, c in ipairs(FT.CVARS) do snap[c.key] = FT.GetCVar(c.key) end
-    for _, rk in pairs(FT.RAID_SLOT) do snap[rk] = FT.GetCVar(rk) end
-    db.original = snap
-    db.originalTime = time and time() or 0
-    db.originalBuild = FT.BuildString()
-    return true
+local SHARE_MIN = 1
+
+local function addonTitle(name)
+	local ok, title = pcall(C_AddOns and C_AddOns.GetAddOnTitle, name)
+	title = ok and ns.plain(title)
+	if type(title) ~= "string" then return name end
+	title = title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	return title ~= "" and title or name
 end
 
-function FT.BuildString()
-    if GetBuildInfo then
-        local ok, version, build = safecall(GetBuildInfo)
-        if ok and version then return tostring(version) .. "." .. tostring(build) end
-    end
-    return "unknown"
+-- Up to n { name = title, share = % of frame time }, busiest first, as the game's addon list counts a share: the
+-- addon's time over the game's own time plus that addon's. Empty when the profiler is missing, off or fails.
+function ns.TopAddons(n)
+	local profiler = C_AddOnProfiler
+	if not profiler then return {} end
+	local ok, on = pcall(profiler.IsEnabled)
+	if not (ok and ns.plain(on) == true) then return {} end
+	local recent = Enum and Enum.AddOnProfilerMetric and Enum.AddOnProfilerMetric.RecentAverageTime or RECENT
+	local okTop, top = pcall(profiler.GetTopKAddOnsForMetric, recent, n)
+	local okApp, app = pcall(profiler.GetApplicationMetric, recent)
+	local okAll, all = pcall(profiler.GetOverallMetric, recent)
+	top, app, all = okTop and ns.plain(top), okApp and tonumber(ns.plain(app)), okAll and tonumber(ns.plain(all))
+	if not (type(top) == "table" and app and all) then return {} end
+
+	local out = {}
+	for _, result in ipairs(top) do
+		local name = type(result) == "table" and ns.plain(result.addOnName)
+		local value = type(result) == "table" and tonumber(ns.plain(result.metricValue))
+		local total = value and app - all + value
+		local share = total and total > 0 and value / total * 100
+		if type(name) == "string" and share and share >= SHARE_MIN then out[#out + 1] = { name = addonTitle(name), share = share } end
+	end
+	table.sort(out, function(a, b) return a.share > b.share end)
+	return out
 end
 
-function FT.TakeSnapshot(name)
-    local snap = { name = name or ("Snapshot " .. (#FT.db.snapshots + 1)), time = time and time() or 0, values = {} }
-    for _, c in ipairs(FT.CVARS) do snap.values[c.key] = FT.GetCVar(c.key) end
-    table.insert(FT.db.snapshots, 1, snap)
-    while #FT.db.snapshots > 5 do table.remove(FT.db.snapshots) end
-    return snap
+-- Pcall'd: the reading is for a bug report, so a missing API or another file's error must not stop it.
+local function safe(fn, ...)
+	if type(fn) ~= "function" then return "n/a" end
+	local ok, a = pcall(fn, ...)
+	if not ok then return "error: " .. tostring(a) end
+	return tostring(a)
 end
 
--- Drift: live values versus what is expected for the active situation (see ExpectedValues).
-function FT.CheckDrift()
-    local db = FT.db
-    local last = db.lastApply
-    if type(last) ~= "table" or not db.activeSituation then return nil end
-    local exp = FT.ExpectedValues(db.activeSituation)
-    if not exp then return nil end
-    local drift = {}
-    for _, c in ipairs(FT.CVARS) do
-        local want = exp[c.key]
-        if want ~= nil then
-            local live = FT.GetCVar(c.key)
-            if live ~= nil and not FT.Same(live, want) then drift[#drift + 1] = { key = c.key, was = want, now = live } end
-        end
-    end
-    table.sort(drift, function(a, b) return a.key < b.key end)
-    local buildChanged = last.build and last.build ~= FT.BuildString()
-    return drift, buildChanged, last
+function ns.commands.selftest()
+	ns.db.options.debug = true
+	local function add(fmt, ...)
+		local line = string.format(fmt, ...)
+		ns.log("selftest: " .. line)
+		ns.debug("selftest %s", line)
+	end
+
+	local version, build, _, interface = GetBuildInfo()
+	add("build %s.%s, interface %s", tostring(version), tostring(build), tostring(interface))
+	add("render scale range %s..%s, fps %s", safe(GetMinRenderScale), safe(GetMaxRenderScale), safe(GetFramerate))
+	local readable, unsupported = 0, {}
+	for _, entry in ipairs(ns.Catalog.LIST) do
+		if ns.Get(entry.cvar) then readable = readable + 1 end
+		if ns.db.unsupported[entry.cvar] then unsupported[#unsupported + 1] = entry.cvar end
+	end
+	add("%d of %d settings readable; unsupported: %s", readable, #ns.Catalog.LIST, #unsupported > 0 and table.concat(unsupported, ", ") or "none")
+	local loc = ns.Location.Current()
+	add("location %s (%s, %s), instance type %s, difficulty %s", tostring(loc.name), loc.key, loc.overrideKey, tostring(loc.instanceType), tostring(loc.difficultyID))
+	local active = ns.Apply.Active()
+	add("profile %s (%s), switching %s, pending %s", active.profileName, active.source, tostring(ns.db.options.switching), ns.Apply.Pending() and "yes" or "no")
+	local raidOn = ns.Get("RAIDsettingsEnabled")
+	add("Raid and Battleground graphics set %s, active now: %s", raidOn == "1" and "turned on" or raidOn == "0" and "turned off" or "n/a", ns.Apply.RaidSet() and "yes" or "no")
+	local average, peak = ns.AddonCost()
+	if average then add("addon cost %.3f ms per frame recently, peak %.2f ms", average, peak or 0) end
+	add("smart %s, window %s", ns.Smart and safe(function() return ns.Smart.State().status end) or "not loaded", ns.UI and ns.UI.Main and "loaded" or "not loaded")
+	ns.log("selftest: the debug log is on (/wildfps debug off to stop). For a taint check type /console taintLog 2, then /reload.")
 end
 
+SLASH_WILDFPS1, SLASH_WILDFPS2, SLASH_WILDFPS3, SLASH_WILDFPS4 = "/wildfps", "/wfps", "/wf", "/fsg"
+SlashCmdList.WILDFPS = function(msg)
+	local args = {}
+	for word in msg:gmatch("%S+") do args[#args + 1] = word end
 
--------------------------------------------------------------------------------
--- Logging (panel log, "Adaptive" chat tab, chat notice levels)
--------------------------------------------------------------------------------
-do
--- WildFPS - logging
--- FT.Log(msg, kind): kind "user" (answer to something the player did), "summary" (one concise line)
--- or "detail" (everything else). Every line goes to the panel log (kept in SavedVariables) and,
--- when enabled, to a dedicated "Adaptive" chat tab. The main chat only gets what the Chat notices
--- level allows: Off = only direct answers, Summary = + one line per zone change, Verbose = everything.
+	if not ns.db then return ns.log("not loaded yet") end
 
+	local name = (table.remove(args, 1) or ""):lower()
+	if name == "" then return ns.TogglePanel() end
 
-local LOG_CAP = 200
-local TAB_NAME = "Adaptive"
-
-local function strip(s) return (tostring(s):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
-local function clock() if GetTime then return GetTime() end return time and time() or 0 end
-
-local function windowCount() return tonumber(NUM_CHAT_WINDOWS) or 10 end
-
--- Find our chat tab by name (never touches other windows).
-function FT.FindLogFrame()
-    if not GetChatWindowInfo then return nil end
-    for i = 1, windowCount() do
-        local ok, name, _, _, _, _, _, shown, _, docked = pcall(GetChatWindowInfo, i)
-        if ok and name == TAB_NAME then
-            local f = _G["ChatFrame" .. i]
-            if f and f.AddMessage and (shown or docked or f.isDocked == true) then return f, i end
-        end
-    end
-    return nil
+	local handler = ns.commands[name] or ns.commands.help
+	handler(args)
 end
-
-local function hasFreeWindow()
-    if not GetChatWindowInfo then return false end
-    for i = 1, windowCount() do
-        local ok, name, _, _, _, _, _, shown, _, docked = pcall(GetChatWindowInfo, i)
-        local f = _G["ChatFrame" .. i]
-        if ok and f and not shown and not docked and f.isDocked ~= true then return true end
-    end
-    return false
-end
-
--- Only addon output should appear on the new tab.
-local function prune(f)
-    if ChatFrame_RemoveAllMessageGroups then pcall(ChatFrame_RemoveAllMessageGroups, f)
-    elseif ChatFrame_RemoveMessageGroup and type(f.messageTypeList) == "table" then
-        local list = {}
-        for i, g in ipairs(f.messageTypeList) do list[i] = g end
-        for _, g in ipairs(list) do pcall(ChatFrame_RemoveMessageGroup, f, g) end
-    end
-    if ChatFrame_RemoveAllChannels then pcall(ChatFrame_RemoveAllChannels, f)
-    elseif ChatFrame_RemoveChannel and type(f.channelList) == "table" then
-        local list = {}
-        for i, c in ipairs(f.channelList) do list[i] = c end
-        for _, c in ipairs(list) do pcall(ChatFrame_RemoveChannel, f, c) end
-    end
-end
-
--- Chat window layout is saved per character, so the "Adaptive" tab has to be checked for each
--- character. Preferences are keyed by character inside the account-wide DB (no new SavedVariables).
-function FT.CharKey()
-    local name = UnitName and UnitName("player")
-    local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName()) or ""
-    if not name or name == "" or name == UNKNOWNOBJECT then return nil end
-    return tostring(name) .. "-" .. tostring(realm):gsub("%s+", "")
-end
-
-local function charPref(create)
-    local db = FT.db
-    local key = FT.CharKey()
-    if not db or not key then return nil end
-    db.logTabChars = db.logTabChars or {}
-    if not db.logTabChars[key] and create then db.logTabChars[key] = {} end
-    return db.logTabChars[key], key
-end
-FT.LogTabCharPref = charPref
-
--- true when this character turned the tab off or closed it on purpose
-function FT.LogTabDisabledForChar()
-    local p = charPref(false)
-    return p ~= nil and p.disabled == true
-end
-
-function FT.SetLogTabDisabledForChar(off)
-    local p = charPref(true)
-    if p then p.disabled = off and true or nil end
-end
-
--- Find or (once) create the tab. Returns the chat frame or nil; FT.logTabState explains why not.
-function FT.EnsureLogTab(create, force)
-    local db = FT.db
-    if not db or not db.logTab then FT.logFrame = nil; FT.logTabState = "off"; return nil end
-    local f = FT.FindLogFrame()
-    if f then
-        FT.logFrame = f; FT.logTabState = "ready"
-        local p = charPref(true); if p then p.seen = true end
-        return f
-    end
-    FT.logFrame = nil
-    if FT.LogTabDisabledForChar() and not force then FT.logTabState = "disabled"; return nil end
-    if not create then
-        if FT.logTabState == nil or FT.logTabState == "ready" or FT.logTabState == "off" or FT.logTabState == "disabled" then
-            local p = charPref(false)
-            FT.logTabState = (p and p.seen) and "missing" or "none"
-        end
-        return nil
-    end
-    if InCombatLockdown and InCombatLockdown() then FT.logTabState = "waiting"; return nil end
-    if not FCF_OpenNewWindow then FT.logTabState = "unavailable"; return nil end
-    if not hasFreeWindow() then FT.logTabState = "nofree"; return nil end
-    local prev = SELECTED_DOCK_FRAME
-    local ok, frame = pcall(FCF_OpenNewWindow, TAB_NAME, true)
-    if not ok or type(frame) ~= "table" then frame = FT.FindLogFrame() end
-    if type(frame) ~= "table" or not frame.AddMessage then FT.logTabState = "unavailable"; return nil end
-    prune(frame)
-    if FCF_SelectDockFrame then pcall(FCF_SelectDockFrame, prev or DEFAULT_CHAT_FRAME) end
-    FT.logFrame = frame
-    db.logTabCreated = true
-    local p = charPref(true); if p then p.seen = true end
-    FT.logTabState = "ready"
-    pcall(frame.AddMessage, frame, FT.PREFIX .. ": log tab ready. Detailed activity (profile changes, Adaptive steps, benchmarks) is written here.")
-    return frame
-end
-
--- Once per session (and again if the first try had to wait for combat or a free window):
--- look for this character's "Adaptive" tab by name; create it if missing, unless this character
--- closed or disabled it, or had it before and it is gone now (= closed on purpose).
-function FT.LogTabSessionCheck(attempt)
-    local db = FT.db
-    attempt = attempt or 1
-    if not db or not db.logTab then FT.logTabState = "off"; return end
-    if FT.logTabChecked then return end
-    local f = FT.FindLogFrame()
-    if f then
-        FT.logTabChecked = true
-        FT.logFrame = f; FT.logTabState = "ready"
-        local p = charPref(true); if p then p.seen = true end
-        return
-    end
-    if FT.LogTabDisabledForChar() then FT.logTabChecked = true; FT.logFrame = nil; FT.logTabState = "disabled"; return end
-    local p = charPref(false)
-    if p and p.seen then
-        -- this character had the tab before and it is gone: treat that as closed on purpose
-        FT.SetLogTabDisabledForChar(true)
-        FT.logTabChecked = true; FT.logFrame = nil; FT.logTabState = "disabled"
-        return
-    end
-    if InCombatLockdown and InCombatLockdown() then FT.logTabState = "waiting"; FT.logTabRetry = true; return end
-    FT.EnsureLogTab(true)
-    if FT.logTabState == "ready" then FT.logTabChecked = true
-    elseif FT.logTabState == "nofree" and attempt < 3 then
-        FT.After(5, function() FT.LogTabSessionCheck(attempt + 1) end)
-    else
-        FT.logTabChecked = true
-    end
-end
-
-function FT.RecreateLogTab()
-    local db = FT.db
-    db.logTab = true
-    FT.SetLogTabDisabledForChar(false)
-    FT.logTabChecked = true
-    local f = FT.EnsureLogTab(true)
-    if f then
-        FT.Log("Log tab ready.", "user")
-    else
-        local why = ({ nofree = "no free chat window is available (close one, or the game's chat window limit is reached)",
-            unavailable = "this client does not allow it", waiting = "you are in combat; try again afterwards" })[FT.logTabState or ""] or "it could not be created"
-        FT.Log("Could not create the Adaptive chat tab: " .. why .. ". Details stay in the panel (Log tab).", "user")
-    end
-    if FT.UI and FT.UI.Refresh then FT.UI.Refresh() end
-end
-
-function FT.LogTabStatus()
-    local db = FT.db
-    if not db.logTab then return "Chat log tab: off" end
-    local s = FT.logTabState
-    if s == "ready" then return "Chat log tab: ready (\"" .. TAB_NAME .. "\")" end
-    if s == "missing" then return "Chat log tab: closed. Use Recreate log tab to bring it back." end
-    if s == "disabled" then return "Chat log tab: closed or turned off on this character. Use Recreate log tab to bring it back." end
-    if s == "nofree" then return "Chat log tab: no free chat window, using the panel log only" end
-    if s == "unavailable" then return "Chat log tab: not available on this client, using the panel log only" end
-    if s == "waiting" then return "Chat log tab: will be created after combat" end
-    return "Chat log tab: not created yet"
-end
-
-local lastMsg, lastKind, lastAt = nil, nil, -100
-local lastFind = -100
-local noticed = false
-
-function FT.Log(msg, kind)
-    kind = kind or "detail"
-    msg = tostring(msg)
-    local db = FT.db
-    local plain = strip(msg)
-    local t = clock()
-    if plain == lastMsg and kind == lastKind and math.abs(t - lastAt) < 1 then return end   -- identical line within 1 s: drop
-    lastMsg, lastKind, lastAt = plain, kind, t
-
-    if db then
-        db.log = db.log or {}
-        db.log[#db.log + 1] = { t = time and time() or 0, m = plain }
-        while #db.log > LOG_CAP do table.remove(db.log, 1) end
-    end
-
-    local stamp = date and (date("%H:%M:%S") .. " ") or ""
-    local tabFrame
-    if db and db.logTab then
-        if not FT.logFrame and t - lastFind > 20 then lastFind = t; FT.EnsureLogTab(false) end
-        tabFrame = FT.logFrame
-        if tabFrame == DEFAULT_CHAT_FRAME then tabFrame = nil end
-        if tabFrame then pcall(tabFrame.AddMessage, tabFrame, "|cffa0a0a0" .. stamp .. "|r" .. msg) end
-    end
-
-    local level = (db and db.chatLevel) or "summary"
-    local show = (kind == "user") or (kind == "summary" and level ~= "off") or (level == "verbose")
-    if show then
-        if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-            DEFAULT_CHAT_FRAME:AddMessage(FT.PREFIX .. ": " .. msg)
-        elseif print then
-            print("WildFPS: " .. plain)
-        end
-    elseif db and db.logTab and not tabFrame and not noticed and (FT.logTabState == "nofree" or FT.logTabState == "unavailable") then
-        noticed = true
-        if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-            DEFAULT_CHAT_FRAME:AddMessage(FT.PREFIX .. ": the Adaptive chat tab could not be created; detailed activity is in the panel (/adaptive > Log).")
-        end
-    end
-    if FT.UI and FT.UI.RefreshLog and FT.UI.current == 8 then FT.UI.RefreshLog() end
-end
-
--- One line per zone change: adaptive activity since the last one (+ an optional profile-switch part).
-function FT.FlushSummary(extra)
-    local parts = {}
-    local carried = FT.pendingAdaptSummary
-    FT.pendingAdaptSummary = nil
-    if extra then parts[#parts + 1] = extra end
-    local a = FT.AdaptSummaryText and FT.AdaptSummaryText()
-    if carried then parts[#parts + 1] = carried end
-    if a then parts[#parts + 1] = a end
-    if #parts > 0 then FT.Log(table.concat(parts, "  |  "), "summary") end
-end
-end
-
-return FT
