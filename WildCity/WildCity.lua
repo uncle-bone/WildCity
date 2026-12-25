@@ -44,6 +44,7 @@ local SIDE_EFFECT_CVARS = {
     "groundEffectDensity", "groundEffectDist", "groundEffectFade",
     "weatherDensity", "lodObjectCullSize", "lodObjectFadeScale",
 }
+ns.SIDE_EFFECT_CVARS = SIDE_EFFECT_CVARS
 
 local DEFAULTS = {
     enabled = true,
@@ -63,6 +64,8 @@ local DEFAULTS = {
     capitals = { [1453] = true, [1455] = true, [1457] = true, [1454] = true, [1456] = true, [1458] = true },
     extras = { nameplates = false, shadows = false, spellEffects = false },
     extraZones = {},
+    -- Adaptive Graphics settings (WildCityDB.adaptive). Off by default: capital mode stays in charge.
+    adaptive = {},
 }
 
 -- Copy settings that are missing in dest from src (one nested table level: city, capitals, extras).
@@ -132,6 +135,7 @@ local function isAddonLoaded(name)
     local ok, loaded = pcall(api.IsAddOnLoaded, name)
     return ok and loaded == true
 end
+ns.isAddonLoaded = isAddonLoaded
 
 -- ForeverVisuals "Protect Values" re-applies its stored grass, weather and object values after
 -- graphics changes. When it is on, a newer ForeverVisuals value chosen inside a city is kept.
@@ -139,6 +143,7 @@ local function foreverVisualsProtectOn()
     if not isAddonLoaded("ForeverVisuals") then return false end
     return type(ForeverVisualsDB) == "table" and ForeverVisualsDB.reapply == true
 end
+ns.foreverVisualsProtectOn = foreverVisualsProtectOn
 
 function ns.version()
     local api = addonAPI()
@@ -259,6 +264,7 @@ local function hookSpy()
     Spy.EnableSpy = function(self, enable, changeDisplay, hideEnabledMessage)
         if not ns._spyInternal and ns.db().spyPaused then
             ns.db().spyPaused = nil
+            ns.db().spyHandoff = true   -- player took control of Spy by hand
             if ns.panelRefresh then ns.panelRefresh() end
         end
         return spyOriginalEnable(self, enable, changeDisplay, hideEnabledMessage)
@@ -287,6 +293,20 @@ local function resumeSpy()
     if spyLoaded() and not spyEnabled() then setSpy(true) end
     d.spyPaused = nil
 end
+
+-- Pause Spy only if it is on and WildCity does not own the pause yet. Shared by capital mode and
+-- Adaptive Graphics (Major City situation).
+local function pauseSpy()
+    local d = ns.db()
+    if not d.pauseSpy then return false end
+    if d.spyPaused and spyEnabled() then d.spyPaused = nil end
+    if not d.spyPaused and spyEnabled() then
+        if setSpy(false) then d.spyPaused = true; return true end
+    end
+    return false
+end
+ns.pauseSpy = pauseSpy
+ns.resumeSpy = resumeSpy
 
 -- CVar preset handling.
 local function activeCvarList()
@@ -361,10 +381,7 @@ local function apply()
         end
     end
     if d.pauseSpy then
-        if d.spyPaused and spyEnabled() then d.spyPaused = nil end
-        if not d.spyPaused and spyEnabled() then
-            if setSpy(false) then d.spyPaused = true end
-        end
+        pauseSpy()
     elseif d.spyPaused then
         resumeSpy()
     end
@@ -411,6 +428,7 @@ local function restore()
         end
     end
     d.saved = nil
+    d.spyHandoff = nil
     if d.spyPaused then resumeSpy() end
     if next(sideRestore) and C_Timer and C_Timer.After then
         -- The engine and ForeverVisuals can rewrite linked CVars shortly after a graphics change
@@ -428,9 +446,20 @@ ns.active = false
 ns.preview = false
 local pending = false
 
+local function adaptiveOn()
+    local d = ns.db()
+    return d.adaptive ~= nil and d.adaptive.enabled == true
+end
+
 function ns.statusText()
     local d = ns.db()
     if conflictAddon then return conflictText() end
+    if adaptiveOn() then
+        local FT = ns.FT
+        local sit = FT and FT.db and FT.db.activeSituation
+        local name = sit and FT.SIT_BY_ID and FT.SIT_BY_ID[sit] and FT.SIT_BY_ID[sit].name or L("open world", "mundo abierto")
+        return L("adaptive graphics on: ", "gráficos adaptativos activados: ") .. tostring(name) .. "."
+    end
     if ns.preview then
         return L("normal graphics on for now (temporary).", "gráficos normales activados por ahora (temporal).")
     end
@@ -450,11 +479,71 @@ function ns.statusText()
     return L("normal settings now.", "ahora con tus ajustes normales.")
 end
 
+-- Called by ns.update in adaptive mode. Applies a queued need after combat and runs zone checks.
+function ns.adaptiveUpdate()
+    local FT = ns.FT
+    if not FT or not FT.IsEnabled() then return end
+    if InCombatLockdown() then return end
+    if FT.pending then
+        local p = FT.pending
+        FT.pending = nil
+        if p and p.id then
+            if FT.adapt then FT.adapt.pendingDir = nil end
+            FT.ApplySituation(p.id, p.reason)
+            return
+        end
+    end
+    if FT.AdaptiveOnCombatEnd then FT.AdaptiveOnCombatEnd() end
+    FT.CheckSituation()
+end
+
+-- Turn Adaptive Graphics on or off. The two engines never run together: turning adaptive on first
+-- puts capital mode's saved values back, and turning it off restores the original settings and
+-- hands control back to capital mode.
+function ns.setAdaptiveEnabled(on)
+    local d = ns.db()
+    local FT = ns.FT
+    on = on and true or false
+    if conflictAddon then print(PREFIX .. conflictText()); return end
+    if on and not FT then return end
+    if on and FT.StandaloneLoaded() then
+        print(PREFIX .. L("WoW Forever Adaptive Graphics is also loaded. Turn it off or remove it first.",
+            "WoW Forever Adaptive Graphics también está cargado. Desactívalo o quítalo primero."))
+        if ns.panelRefresh then ns.panelRefresh() end
+        return
+    end
+    if (d.adaptive.enabled == true) == on then return end
+    if on then
+        ns.preview = false
+        pending = false
+        if ns.active or d.saved or d.spyPaused then
+            ns.active = false
+            restore()
+            generation = generation + 1   -- cancel capital mode's delayed side-CVar re-check
+        end
+        d.spyHandoff = nil
+        d.adaptive.enabled = true
+        if not FT.Start() then
+            d.adaptive.enabled = false
+            ns.update()
+        end
+    else
+        d.adaptive.enabled = false
+        FT.Stop()
+        ns.update()
+    end
+    if ns.panelRefresh then ns.panelRefresh() end
+end
+
 -- force: re-apply the preset even if already active (used by the options panel).
 function ns.update(force)
+    local d = ns.db()
+    if d.adaptive and d.adaptive.enabled then
+        if ns.adaptiveUpdate then ns.adaptiveUpdate() end
+        return
+    end
     if InCombatLockdown() then pending = true; return end -- graphics/Spy changes wait for combat to end
     pending = false
-    local d = ns.db()
     if conflictAddon then
         if ns.active or d.saved or d.spyPaused then
             restore()
@@ -569,8 +658,14 @@ function ns.removeCurrentZone()
 end
 
 -- Manual low mode anywhere (independent of the capital trigger).
+local function adaptiveBusyMsg()
+    return L("Adaptive graphics is on. Use /wildcity adaptive off to go back to capital mode.",
+        "Los gráficos adaptativos están activados. Usa /wildcity adaptive off para volver al modo capital.")
+end
+
 function ns.setLowMode(on)
     if conflictAddon then print(PREFIX .. conflictText()); return end
+    if adaptiveOn() then print(PREFIX .. adaptiveBusyMsg()); return end
     local d = ns.db()
     on = on and true or false
     if d.lowMode == on then
@@ -595,6 +690,7 @@ end
 -- chosen low preset back when toggled off. It clears itself when the player leaves the zone.
 function ns.setPreview(on)
     if conflictAddon then print(PREFIX .. conflictText()); return end
+    if adaptiveOn() then print(PREFIX .. adaptiveBusyMsg()); return end
     local d = ns.db()
     on = on and true or false
     if on and not ns.preview then
@@ -636,6 +732,17 @@ function ns.debugReport()
     local fvLoaded = isAddonLoaded("ForeverVisuals")
     local fvProtect = fvLoaded and type(ForeverVisualsDB) == "table" and ForeverVisualsDB.reapply == true
     add("foreverVisuals loaded=%s protect=%s", tostring(fvLoaded), tostring(fvProtect))
+    if ns.FT then
+        local FT = ns.FT
+        local ad = d.adaptive or {}
+        local sit = ad.activeSituation
+        local prof = sit and FT.profiles and FT.profiles[sit]
+        add("adaptive enabled=%s autoSwitch=%s live=%s situation=%s profile=%s step=%s standalone=%s",
+            tostring(ad.enabled == true), tostring(ad.autoSwitch == true), tostring(ad.adaptive == true),
+            tostring(FT.currentSituation or "none"),
+            tostring(sit or "none") .. (prof and ("@" .. tostring(prof.level)) or ""),
+            tostring(FT.adapt and FT.adapt.depth or 0), tostring(FT.StandaloneLoaded and FT.StandaloneLoaded() or false))
+    end
     local cvars = {}
     for _, cvar in ipairs(allCvarOrder()) do
         local current = GetCVar(cvar)
@@ -668,7 +775,8 @@ f:SetScript("OnEvent", function(_, event)
         checkConflict()
         return
     end
-    if event == "PLAYER_REGEN_ENABLED" and not pending then return end
+    local dd = ns.db()
+    if event == "PLAYER_REGEN_ENABLED" and not pending and not (dd.adaptive and dd.adaptive.enabled) then return end
     -- map data can lag a moment after loading screens
     C_Timer.After(event == "PLAYER_ENTERING_WORLD" and 2 or 0.2, function() ns.update() end)
 end)
@@ -692,6 +800,8 @@ local function printHelp()
         L("/wildcity low [on|off] - low mode in any zone", "/wildcity low [on|off] - modo bajo en cualquier zona"),
         L("/wildcity normal [on|off] - show normal graphics for now", "/wildcity normal [on|off] - mostrar gráficos normales por ahora"),
         L("/wildcity add | remove - add or remove the current zone", "/wildcity add | remove - añadir o quitar la zona actual"),
+        L("/wildcity adaptive on | off | window - situation profiles for open world, city, dungeon, raid, PvP", "/wildcity adaptive on | off | window - perfiles por situación: mundo, ciudad, mazmorra, banda, JcJ"),
+        L("/wildcity adaptive bench [seconds] | apply [situation] | restore | wizard - adaptive tools", "/wildcity adaptive bench [segundos] | apply [situación] | restore | wizard - herramientas adaptativas"),
         L("/wildcity debug - print data for a bug report", "/wildcity debug - mostrar datos para un informe de error"),
     }
     for _, line in ipairs(lines) do print(PREFIX .. line) end
@@ -706,11 +816,12 @@ end
 SlashCmdList.WILDCITY = function(msg)
     local d = ns.db()
     msg = strtrim(msg or ""):lower()
-    local cmd, rest = msg:match("^(%S+)%s*(%S*)$")
+    local cmd, rest = msg:match("^(%S+)%s*(.*)$")
     if not cmd then
         ns.openOptions()
     elseif cmd == "toggle" or cmd == "on" or cmd == "off" then
         if conflictAddon then print(PREFIX .. conflictText()); return end
+        if adaptiveOn() then print(PREFIX .. adaptiveBusyMsg()); return end
         ns.preview = false
         if cmd == "toggle" then d.enabled = not d.enabled else d.enabled = (cmd == "on") end
         if not d.enabled then d.lowMode = false end
@@ -733,6 +844,21 @@ SlashCmdList.WILDCITY = function(msg)
         ns.addCurrentZone()
     elseif cmd == "remove" or cmd == "quitar" then
         ns.removeCurrentZone()
+    elseif cmd == "adaptive" then
+        local FT = ns.FT
+        if rest == "on" then
+            ns.setAdaptiveEnabled(true)
+        elseif rest == "off" then
+            ns.setAdaptiveEnabled(false)
+        elseif rest == "" or rest == "window" then
+            if conflictAddon then print(PREFIX .. conflictText())
+            elseif FT and FT.UI and FT.UI.Toggle then FT.UI.Toggle()
+            else printHelp() end
+        elseif FT and FT.RunCommand then
+            FT.RunCommand(rest)
+        else
+            printHelp()
+        end
     elseif cmd == "debug" then
         for _, line in ipairs(ns.debugReport()) do print(PREFIX .. "debug: " .. line) end
     elseif cmd == "help" or cmd == "ayuda" then

@@ -110,14 +110,25 @@ local extraLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmal
 extraLabel:SetPoint("TOPLEFT", 320, -440)
 extraLabel:SetWidth(256); extraLabel:SetJustifyH("LEFT")
 
+-- Adaptive Graphics: optional situation profiles (open world, city, dungeon, raid, PvP).
+-- Off by default; capital mode above stays in charge until this is ticked.
+header(L("Adaptive graphics (optional)", "Gráficos adaptativos (opcional)"), -486)
+check(L("Use situation profiles instead of capital mode", "Usar perfiles por situación en vez del modo capital"), 16, -512,
+    function() return db().adaptive ~= nil and db().adaptive.enabled == true end,
+    function(v) ns.setAdaptiveEnabled(v) end)
+button(L("Open Adaptive Graphics window", "Abrir ventana de Gráficos Adaptativos"), 400, -508, 180, function()
+    local FT = ns.FT
+    if FT and FT.UI and FT.UI.Toggle then FT.UI.Toggle() end
+end)
+
 local status = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-status:SetPoint("TOPLEFT", 16, -516)
+status:SetPoint("TOPLEFT", 16, -556)
 status:SetWidth(560); status:SetJustifyH("LEFT")
 local hint = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-hint:SetPoint("TOPLEFT", 16, -540)
+hint:SetPoint("TOPLEFT", 16, -580)
 hint:SetWidth(560); hint:SetJustifyH("LEFT")
-hint:SetText(L("Keybinds: Game Menu > Options > Key Bindings > WildCity. /wildcity low = low mode anywhere; /wildcity normal = normal graphics for now.",
-    "Teclas: Menú del juego > Opciones > Asignación de teclas > WildCity. /wildcity low = modo bajo en cualquier zona; /wildcity normal = gráficos normales por ahora."))
+hint:SetText(L("Keybinds: Game Menu > Options > Key Bindings > WildCity. /wildcity low = low mode anywhere; /wildcity normal = normal graphics for now. Adaptive graphics adds /adaptive for its own window.",
+    "Teclas: Menú del juego > Opciones > Asignación de teclas > WildCity. /wildcity low = modo bajo en cualquier zona; /wildcity normal = gráficos normales por ahora. Los gráficos adaptativos añaden /adaptive para su propia ventana."))
 
 refresh = function()
     for _, c in ipairs(controls) do c.refresh() end
@@ -134,7 +145,7 @@ refresh = function()
         status:SetText("|cffff5555" .. text .. "|r")
     elseif ns.preview then
         status:SetText("|cffffff00" .. text .. "|r")
-    elseif ns.active then
+    elseif ns.active or (d.adaptive and d.adaptive.enabled) then
         status:SetText("|cff66ff66" .. text .. "|r")
     else
         status:SetText(text)

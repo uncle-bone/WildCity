@@ -17,7 +17,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
 
       - name: Check Lua syntax
-        run: luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua tests/wow_mock.lua tests/run.lua
+        run: luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua WildCity/AdaptiveCore.lua WildCity/AdaptiveMode.lua WildCity/AdaptiveUI.lua tests/wow_mock.lua tests/run.lua
 
       - name: Run tests
         run: lua5.1 tests/run.lua
