@@ -10,7 +10,7 @@ local FT = {}
 ns.FT = FT
 
 FT.NAME = "WildCity Adaptive Graphics"
-FT.VERSION = "1.2.2"
+FT.VERSION = "1.2.3"
 FT.PREFIX = "|cff66ccffWildCity|r"
 local GOLD = "|cffe6b422"
 local R = "|r"
@@ -126,8 +126,20 @@ FT.CVARS = {
     { key = "useMaxFPS",                label = "Frame cap enabled",     min = 0,  max = 1,    step = 1,  group = "Frame" },
     { key = "maxFPS",                   label = "Frame cap",             min = 30, max = 240,  step = 1,  group = "Frame" },
     { key = "vsync",                    label = "Vertical sync",         min = 0,  max = 1,    step = 1,  group = "Frame" },
+    -- Friendly nameplate CVars are managed only when "Hide friendly nameplates" is ticked in the
+    -- WildCity settings. They are hidden in Major City and put back to your own values elsewhere.
+    { key = "nameplateShowFriendlyPlayers", label = "Friendly player nameplates", min = 0, max = 1, step = 1, group = "Interface" },
+    { key = "nameplateShowFriends",         label = "Friendly nameplates (old CVar)", min = 0, max = 1, step = 1, group = "Interface" },
+    { key = "nameplateShowFriendlyNPCs",    label = "Friendly NPC nameplates", min = 0, max = 1, step = 1, group = "Interface" },
+    { key = "nameplateShowFriendlyNpcs",    label = "Friendly NPC nameplates (alt name)", min = 0, max = 1, step = 1, group = "Interface" },
 }
 FT.CVAR_BY_KEY = {}
+-- Every CVar name the game may use for friendly player or friendly NPC nameplates. Names the
+-- client does not register are skipped, so one list works on old and new clients.
+FT.NAMEPLATE_CVARS = {
+    "nameplateShowFriendlyPlayers", "nameplateShowFriends",
+    "nameplateShowFriendlyNPCs", "nameplateShowFriendlyNpcs",
+}
 for _, c in ipairs(FT.CVARS) do FT.CVAR_BY_KEY[c.key] = c end
 
 -- CVars the graphics sliders rewrite as a side effect. WildCity saves and restores them.
@@ -430,6 +442,43 @@ function FT.LevelValues(level, hw, sitId)
     return v
 end
 
+-- WildCity's optional "Extra savings" for an adaptive situation. In Major City: lower shadows,
+-- lower spell effects and hide every friendly nameplate CVar the client has. In other situations
+-- the friendly nameplates go back to the player's own values (from the original snapshot).
+function FT.ExtraOverrides(sitId, adb)
+    local out = {}
+    local wc = (type(ns.db) == "function") and ns.db() or nil
+    local extras = wc and wc.extras or {}
+    if sitId == "city" then
+        if extras.shadows then out.graphicsShadowQuality = tonumber(wc.city and wc.city.graphicsShadowQuality) or 0 end
+        if extras.spellEffects then out.graphicsSpellDensity = tonumber(wc.city and wc.city.graphicsSpellDensity) or 0 end
+    end
+    if extras.nameplates then
+        adb = adb or FT.db
+        local orig = adb and adb.original
+        for _, k in ipairs(FT.NAMEPLATE_CVARS) do
+            if FT.GetCVar(k) ~= nil then
+                local own = orig and orig[k]
+                if own ~= nil then out[k] = (sitId == "city") and 0 or own end
+            end
+        end
+    end
+    return out
+end
+
+-- Put the player's own friendly nameplate values back (used when the option is turned off while
+-- adaptive mode is active).
+function FT.RestoreNameplates()
+    local db = FT.db
+    if not (db and type(db.original) == "table") then return false end
+    local done = false
+    for _, k in ipairs(FT.NAMEPLATE_CVARS) do
+        local v = db.original[k]
+        if v ~= nil and FT.GetCVar(k) ~= nil then FT.SetCVar(k, v); done = true end
+    end
+    return done
+end
+
 -- Returns profiles[sitId] = { level, cap, target, values, desc }
 function FT.GenerateProfiles(hw, settings, db)
     local profiles = {}
@@ -447,6 +496,7 @@ function FT.GenerateProfiles(hw, settings, db)
                 if FT.CVAR_BY_KEY[k] and k ~= "RenderScale" then values[k] = val end
             end
         end
+        for k, val in pairs(FT.ExtraOverrides(sit.id, db)) do values[k] = val end
         profiles[sit.id] = { id = sit.id, name = sit.name, level = level, cap = cap,
             target = FT.TargetFPS(sit, cap), values = values, desc = sit.desc }
     end
@@ -560,7 +610,7 @@ function FT.ApplyValues(values, label, callback)
     After(0.5, function()
         for _, c in ipairs(FT.CVARS) do
             local v = values[c.key]
-            if c.key ~= "graphicsQuality" and v ~= nil and not FT.IsIgnored(c.key) then
+            if c.key ~= "graphicsQuality" and v ~= nil and not FT.IsIgnored(c.key) and FT.GetCVar(c.key) ~= nil then
                 if FT.SetCVar(c.key, v) then result.applied = result.applied + 1
                 else result.failed[#result.failed + 1] = c.key end
             end
@@ -869,6 +919,9 @@ function FT.Start()
     FT.applyingId = nil
     FT.pending = nil
     FT.queuedApply = nil
+    -- Saved values left by capital mode (for example after an update) belong to the player, not to
+    -- the city preset. Put them back before the original snapshot is read.
+    if type(ns.restoreStaleCapital) == "function" then ns.restoreStaleCapital() end
     FT.CaptureOriginal()
     FT.Regenerate()
     if FT.AdaptiveInit then FT.AdaptiveInit() end

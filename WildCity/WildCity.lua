@@ -29,12 +29,23 @@ ns.CAPITALS = {
 -- their underlying CVars.
 ns.CVARS = { "graphicsViewDistance", "graphicsEnvironmentDetail", "graphicsGroundClutter", "graphicsParticleDensity", "farclip" }
 
+-- CVar names the game may use for friendly player and friendly NPC nameplates. "Hide friendly
+-- nameplates" hides every one the client has, so player and NPC names both go away.
+ns.NAMEPLATE_CVARS = {
+    "nameplateShowFriendlyPlayers", "nameplateShowFriends",
+    "nameplateShowFriendlyNPCs", "nameplateShowFriendlyNpcs",
+}
+
 -- Optional extra CVars. Each is off by default and only changes in city/low mode.
 ns.EXTRA_DEFS = {
-    { flag = "nameplates", cvar = "nameplateShowFriendlyPlayers", label = L("Hide friendly nameplates", "Ocultar nombreplatos de aliados") },
+    { flag = "nameplates", cvar = "nameplateShowFriendlyPlayers", cvars = ns.NAMEPLATE_CVARS, label = L("Hide friendly nameplates", "Ocultar nombreplatos de aliados") },
     { flag = "shadows", cvar = "graphicsShadowQuality", label = L("Lower shadows", "Bajar sombras") },
     { flag = "spellEffects", cvar = "graphicsSpellDensity", label = L("Lower spell effects", "Bajar efectos de hechizos") },
 }
+
+local function defCvars(def)
+    return def.cvars or { def.cvar }
+end
 
 -- CVars that the game's graphics preset sliders rewrite as a side effect (Ground Clutter,
 -- Particle Density, View Distance, Environment Detail). WildCity saves and restores them too,
@@ -58,6 +69,9 @@ local DEFAULTS = {
         graphicsParticleDensity = 2,
         farclip = 3000,
         nameplateShowFriendlyPlayers = 0,
+        nameplateShowFriends = 0,
+        nameplateShowFriendlyNPCs = 0,
+        nameplateShowFriendlyNpcs = 0,
         graphicsShadowQuality = 0,
         graphicsSpellDensity = 0,
     },
@@ -319,8 +333,10 @@ local function activeCvarList()
     end
     for _, def in ipairs(ns.EXTRA_DEFS) do
         if d.extras[def.flag] then
-            list[#list + 1] = def.cvar
-            wanted[def.cvar] = true
+            for _, cvar in ipairs(defCvars(def)) do
+                list[#list + 1] = cvar
+                wanted[cvar] = true
+            end
         end
     end
     local last = ns.CVARS[#ns.CVARS]
@@ -332,7 +348,9 @@ end
 local function ownCvarOrder()
     local list = {}
     for i = 1, #ns.CVARS - 1 do list[#list + 1] = ns.CVARS[i] end
-    for _, def in ipairs(ns.EXTRA_DEFS) do list[#list + 1] = def.cvar end
+    for _, def in ipairs(ns.EXTRA_DEFS) do
+        for _, cvar in ipairs(defCvars(def)) do list[#list + 1] = cvar end
+    end
     list[#list + 1] = ns.CVARS[#ns.CVARS]
     return list
 end
@@ -495,6 +513,32 @@ function ns.adaptiveUpdate()
     end
     if FT.AdaptiveOnCombatEnd then FT.AdaptiveOnCombatEnd() end
     FT.CheckSituation()
+end
+
+-- Saved values left by capital mode while adaptive mode is on belong to the player. Put them
+-- back so the adaptive original snapshot and the profiles start from the player's own settings.
+function ns.restoreStaleCapital()
+    local d = ns.db()
+    if adaptiveOn() and (d.saved or d.spyPaused) then
+        ns.active = false
+        restore()
+        generation = generation + 1
+    end
+end
+
+-- An optional extra saving was changed in the settings panel. Regenerate the adaptive profiles
+-- and refresh the active situation so the change takes effect at once.
+function ns.onExtrasChanged(flag, on)
+    local d = ns.db()
+    local FT = ns.FT
+    if adaptiveOn() and FT and FT.db then
+        if flag == "nameplates" and not on and FT.RestoreNameplates then FT.RestoreNameplates() end
+        FT.Regenerate()
+        local sit = FT.db.activeSituation
+        if sit then FT.ApplySituation(sit, "manual") end
+    end
+    ns.update(true)
+    if ns.panelRefresh then ns.panelRefresh() end
 end
 
 -- Turn Adaptive Graphics on or off. The two engines never run together: turning adaptive on first

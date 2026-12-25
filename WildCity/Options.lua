@@ -102,7 +102,7 @@ header(L("Extra savings (optional)", "Ahorro extra (opcional)"), -456)
 for i, def in ipairs(ns.EXTRA_DEFS) do
     check(def.label, 16, -480 - (i - 1) * 26, function() return db().extras[def.flag] end, function(v)
         db().extras[def.flag] = v
-        ns.update(true)
+        if ns.onExtrasChanged then ns.onExtrasChanged(def.flag, v) else ns.update(true) end
     end)
 end
 

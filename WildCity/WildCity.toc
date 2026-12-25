@@ -3,7 +3,7 @@
 ## Notes: Lowers view distance, environment detail, ground clutter, particles and draw distance in capital cities and can pause Spy; restores your settings when you leave. Optional Adaptive Graphics adds hardware-based profiles for open world, city, dungeon, raid and PvP, live FPS fine-tuning and a benchmark. /wildcity opens settings.
 ## Notes-esES: Baja distancia de visión, entorno, vegetación, partículas y distancia de dibujado en las capitales y puede pausar Spy; al salir restaura tus ajustes. Gráficos Adaptativos (opcional) añade perfiles por hardware para mundo, ciudad, mazmorra, banda y JcJ, ajuste por FPS y una prueba de rendimiento. /wildcity abre los ajustes.
 ## Author: zeroge (WildCity edit); Adaptive Graphics from WoW Forever Adaptive Graphics (used with permission)
-## Version: 1.2.2
+## Version: 1.2.3
 ## X-License: MIT
 ## X-Website: https://github.com/uncle-bone/WildCity
 ## SavedVariables: WildCityDB, CityModeDB, ModoCiudadDB

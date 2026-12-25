@@ -1,8 +1,8 @@
 # WildCity
 
-> **[Download WildCity 1.2.2 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.2.2/WildCity-1.2.2.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.2))
+> **[Download WildCity 1.2.3 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.2.3/WildCity-1.2.3.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.3))
 
-**Latest stable release: WildCity 1.2.2 for World of Warcraft Forever (interface 16001, 16002).**
+**Latest stable release: WildCity 1.2.3 for World of Warcraft Forever (interface 16001, 16002).**
 The package contains one install folder, `WildCity`.
 
 WildCity is an edited copy of CityMode 1.0.0 by zeroge (diegodiaz1256, MIT). It raises FPS in capital cities.
@@ -10,7 +10,7 @@ WildCity is an edited copy of CityMode 1.0.0 by zeroge (diegodiaz1256, MIT). It 
 In capitals the game is limited by its main CPU thread (lots of players and objects), not by the graphics card. WildCity:
 
 - lowers view distance, environment detail, ground clutter, particles and draw distance (farclip) to values you choose;
-- optionally hides friendly nameplates and lowers shadows and spell effects;
+- optionally hides friendly player and NPC nameplates and lowers shadows and spell effects;
 - pauses **Spy** (optional), the PvP addon that lists nearby enemy players;
 - restores exactly your own settings when you leave, even after a `/reload` or logout inside the city;
 - works in any extra zone you add, and has a manual **low mode** for any place (raids, world bosses, crowded events);
@@ -18,7 +18,14 @@ In capitals the game is limited by its main CPU thread (lots of players and obje
 
 Nothing changes during combat: it waits until combat ends.
 
-Version 1.2.2 fixes Adaptive Graphics live tuning: it steps whole quality levels and learns the FPS your PC can hold. Version 1.2.1 added clickable controls to the WildCity settings panel. Version 1.2.0 added **optional Adaptive Graphics**, merged from WoW Forever Adaptive Graphics 1.0.4 with the author's permission. It is off by default.
+Version 1.2.3 fixes friendly nameplates and Adaptive Graphics: friendly player and NPC nameplates now hide together in both modes, the extra savings (nameplates, shadows, spell effects) work in Adaptive mode too, and Adaptive level steps write every setting of the new level. Version 1.2.2 fixed Adaptive Graphics live tuning: it steps whole quality levels and learns the FPS your PC can hold. Version 1.2.1 added clickable controls to the WildCity settings panel. Version 1.2.0 added **optional Adaptive Graphics**, merged from WoW Forever Adaptive Graphics 1.0.4 with the author's permission. It is off by default.
+
+## What's new in 1.2.3
+
+- **Friendly nameplates hide all the way:** "Hide friendly nameplates" now hides friendly player nameplates, friendly NPC nameplates and the old-CVar name. No more half-hidden names. Your own values return when you leave the city.
+- **Extra savings in Adaptive mode:** "Hide friendly nameplates", "Lower shadows" and "Lower spell effects" also work in the Adaptive Major City situation at every level. Nameplates come back outside cities.
+- **Complete Adaptive steps:** each whole-level step now writes the full level, so the game's preset rewrite cannot leave half the settings at the old values.
+- **Clean Adaptive start:** saved capital-mode values are put back before Adaptive starts.
 
 ## What's new in 1.2.2
 
@@ -93,7 +100,7 @@ Game Menu → Options → AddOns → **WildCity**, or `/wildcity`:
 - Low mode in any zone · Show normal graphics for now
 - City values: view distance, environment detail, ground clutter, particles, draw distance
 - Capitals: Stormwind, Ironforge, Darnassus, Orgrimmar, Thunder Bluff, Undercity
-- Extra savings (optional): Hide friendly nameplates · Lower shadows · Lower spell effects
+- Extra savings (optional): Hide friendly nameplates (players and NPCs) · Lower shadows · Lower spell effects
 - Extra zones: Add current zone · Remove current zone, plus the list of added zones
 - Print debug report
 - **Adaptive graphics (optional):** Use situation profiles instead of capital mode · Open Adaptive Graphics window · Open setup wizard
@@ -152,8 +159,8 @@ Install the `WildCity` folder from the ZIP into `_forever_\Interface\AddOns`. Do
 
 If you used CityMode or ModoCiudad, remove the old addon folder before you install WildCity. If both are loaded, WildCity turns itself off with a warning. If the separate **WoW Forever Adaptive Graphics** addon is installed, remove it before you turn on WildCity's adaptive mode (WildCity refuses to start adaptive mode beside it).
 
-- [WildCity 1.2.2](https://github.com/uncle-bone/WildCity/releases/download/v1.2.2/WildCity-1.2.2.zip)
-- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.2)
+- [WildCity 1.2.3](https://github.com/uncle-bone/WildCity/releases/download/v1.2.3/WildCity-1.2.3.zip)
+- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.3)
 
 ## Tests
 
