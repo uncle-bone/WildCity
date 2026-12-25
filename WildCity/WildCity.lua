@@ -763,6 +763,11 @@ function ns.debugReport()
     return lines
 end
 
+-- Print the bug report lines. Shared by the slash command and the settings button.
+function ns.printDebug()
+    for _, line in ipairs(ns.debugReport()) do print(PREFIX .. "debug: " .. line) end
+end
+
 -- Events.
 local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_LOGIN")
@@ -860,7 +865,7 @@ SlashCmdList.WILDCITY = function(msg)
             printHelp()
         end
     elseif cmd == "debug" then
-        for _, line in ipairs(ns.debugReport()) do print(PREFIX .. "debug: " .. line) end
+        ns.printDebug()
     elseif cmd == "help" or cmd == "ayuda" then
         printHelp()
     else

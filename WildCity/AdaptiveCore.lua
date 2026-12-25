@@ -10,7 +10,7 @@ local FT = {}
 ns.FT = FT
 
 FT.NAME = "WildCity Adaptive Graphics"
-FT.VERSION = "1.2.0"
+FT.VERSION = "1.2.1"
 FT.PREFIX = "|cff66ccffWildCity|r"
 local GOLD = "|cffe6b422"
 local R = "|r"
