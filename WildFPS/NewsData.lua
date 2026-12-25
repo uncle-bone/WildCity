@@ -1,6 +1,10 @@
 -- Release notes shown once after each update.
 local _, ns = ...
 ns.NEWS = {
+	{ version = "3.0.1", date = "2026-12-25", blocks = {
+		{ "b", "The FPS and latency readout on the minimap now colors each number on its own: green when it is fine, red when it is not. FPS is fine at 60 or more, or at your target when your target is under 60. Latency is fine at 100 ms or less.", 1 },
+		{ "b", "The alert icon now turns green when all is well, amber when the monitor sees a hitch, and red for a real issue. Its ! mark stays hidden while all is well. The hover tooltip shows FPS and latency in green or red.", 1 },
+	} },
 	{ version = "3.0.0", date = "2026-12-25", blocks = {
 		{ "b", "WildFPS is now built on Forever Smart Graphics. You keep your graphics profiles, places, Smart mode, target FPS and learned settings.", 1 },
 		{ "b", "New: a built-in performance monitor. The new Performance page shows stutter status, top stutter sources, recent hitches, Lua errors and advice. StutterAlert is now part of WildFPS; you do not need to run it beside WildFPS.", 1 },

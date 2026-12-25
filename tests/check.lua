@@ -63,7 +63,7 @@ local toc = (assert(read("WildFPS/WildFPS.toc"), "WildFPS/WildFPS.toc is missing
 
 -- TOC metadata
 local version = (toc:match("## Version:%s*([^\n]+)") or ""):gsub("%s+$", "")
-check("TOC version is 3.0.0", version == "3.0.0", version)
+check("TOC version is 3.0.1", version == "3.0.1", version)
 local interface = toc:match("## Interface:%s*([^\n]+)") or ""
 check("TOC supports interface 16001", interface:find("16001", 1, true) ~= nil, interface)
 check("TOC supports interface 16002", interface:find("16002", 1, true) ~= nil, interface)
@@ -179,6 +179,9 @@ check("Alert icon position is saved", has("WildFPS/Monitor/Monitor.lua", "ns.db.
 check("Alert icon has live hover tooltip", has("WildFPS/Monitor/Monitor.lua", "local function iconTip()") and has("WildFPS/Monitor/Monitor.lua", "UI.Tooltip(self, iconTip())"))
 check("Alert icon click opens the performance page", has("WildFPS/Monitor/Monitor.lua", 'UI.OpenPanel("monitor")'))
 check("Alert icon can be turned off", has("WildFPS/Monitor/Monitor.lua", "ns.db.options.monitorIcon == false"))
+check("Alert icon logo is desaturated before its status color", has("WildFPS/Monitor/Monitor.lua", "button.logo:SetDesaturated(true)"))
+check("Alert icon badge uses the status color and hides when calm", has("WildFPS/Monitor/Monitor.lua", "icon.badge:SetTextColor(color[1], color[2], color[3])") and has("WildFPS/Monitor/Monitor.lua", "icon.badge:SetShown(alert)"))
+check("Alert icon tooltip colors FPS and latency on their own", has("WildFPS/Monitor/Monitor.lua", "fpsOk and green or red") and has("WildFPS/Monitor/Monitor.lua", "msOk and green or red"))
 check("Monitor pushes live alerts", has("WildFPS/Monitor/Monitor.lua", "function Monitor:PushToast"))
 check("Monitor pushes error alerts", has("WildFPS/Monitor/Monitor.lua", "function Monitor:PushErrorToast"))
 check("Monitor handles pull summaries", has("WildFPS/Monitor/Monitor.lua", "function Monitor:ShowPullSummary"))
@@ -222,6 +225,8 @@ check("Minimap FPS uses the saved position", panel:find("local function fpsCusto
 check("Minimap FPS click opens Performance", panel:find('UI.OpenPanel("monitor")', 1, true) ~= nil)
 check("Minimap FPS tooltip mentions drag", has("WildFPS/Panel/Shared.lua", "Drag: move it. Click: open the performance report."))
 check("Minimap FPS format includes ms", has("WildFPS/Panel/Shared.lua", 'FPS_LATENCY = "%d fps  %d ms"'))
+check("Minimap FPS colors FPS and latency on their own", panel:find("function UI.FpsHealthy", 1, true) ~= nil and panel:find("function UI.LatencyHealthy", 1, true) ~= nil and panel:find("function UI.FpsLatencyText", 1, true) ~= nil and panel:find("UI.FpsLatencyText(fps", 1, true) ~= nil)
+check("Minimap FPS tooltip has colored FPS and latency lines", panel:find("L.FPS_TIP_NOW, fps", 1, true) ~= nil and panel:find("L.FPS_TIP_LATENCY, ms", 1, true) ~= nil)
 check("Minimap button still exists", panel:find('"WildFPSMinimapButton"', 1, true) ~= nil)
 check("Minimap button click still toggles window", panel:find("ns.TogglePanel()", 1, true) ~= nil)
 check("Compartment functions are WildFPS_", has("WildFPS/Panel/Panel.lua", "function WildFPS_OnCompartmentClick()"))
@@ -237,6 +242,7 @@ check("Location hearth guess also knows capital names", loc:find("not isCapitalN
 
 -- News, docs, license
 local news = read("WildFPS/NewsData.lua") or ""
+check("News has a 3.0.1 entry", news:find('version = "3.0.1"', 1, true) ~= nil)
 check("News has a 3.0.0 entry", news:find('version = "3.0.0"', 1, true) ~= nil)
 check("News 3.0.0 names Forever Smart Graphics", news:find("built on Forever Smart Graphics", 1, true) ~= nil)
 check("News 3.0.0 names the Performance page", news:find("Performance page", 1, true) ~= nil)
@@ -248,7 +254,7 @@ check("License credits Forever Smart Graphics", license:find("Forever Smart Grap
 check("License credits StutterAlert", license:find("StutterAlert", 1, true) ~= nil)
 check("License has uncle-bone copyright", license:find("Copyright (c) 2026 uncle-bone", 1, true) ~= nil)
 local readme = read("README.md") or ""
-check("README is for 3.0.0", readme:find("WildFPS 3.0.0", 1, true) ~= nil)
+check("README is for 3.0.1", readme:find("WildFPS 3.0.1", 1, true) ~= nil)
 check("README names Forever Smart Graphics", readme:find("Forever Smart Graphics 1.1.1", 1, true) ~= nil)
 check("README says StutterAlert is included as one addon", readme:find("as one addon", 1, true) ~= nil)
 check("README does not describe old adaptive addon", not readme:find("WoW Forever Adaptive Graphics", 1, true))
@@ -266,7 +272,7 @@ for _, entry in ipairs(luaFiles) do
 end
 check("No old author contact in addon code", #badAuthor == 0, table.concat(badAuthor, ", "))
 check("TOC has no old author", not toc:find("HouseLegend", 1, true) and not toc:find("racha", 1, true))
-check("TOC version label matches 3.0.0 style", version == "3.0.0")
+check("TOC version label matches 3.0.1 style", version == "3.0.1")
 
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

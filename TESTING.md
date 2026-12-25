@@ -12,7 +12,7 @@ Live behavior has not been tested yet. Use this list in the game after installin
 ## Install and first login
 
 - [ ] Remove the `WildCity`, `ForeverSmartGraphics`, `StutterAlert` and old `WildFPS` folders first.
-- [ ] WildFPS 3.0.0 appears in the AddOns list and in the minimap AddOns list.
+- [ ] WildFPS 3.0.1 appears in the AddOns list and in the minimap AddOns list.
 - [ ] No Lua errors appear on login or `/reload`.
 - [ ] Your old Forever Smart Graphics profiles, locations, Smart settings and target FPS are still there.
 - [ ] Your old StutterAlert history is copied into the performance monitor.
@@ -36,15 +36,15 @@ Live behavior has not been tested yet. Use this list in the game after installin
 
 - [ ] Options > **Show FPS on minimap** turns the readout on.
 - [ ] The readout shows FPS and world latency in ms (for example `60 fps  29 ms`), and updates every half second.
-- [ ] Its color follows your target FPS: white at target, yellow under target, red further under.
+- [ ] Its FPS and latency each have their own color: green when fine, red when not. FPS is fine at 60 or more (or at your target under 60). Latency is fine at 100 ms or less.
 - [ ] Hold left-click and drag it to a new place. Release. The new place is kept after `/reload`.
 - [ ] Left-click the readout without dragging. The Performance page opens.
-- [ ] Hover the readout: the tooltip shows the place, profile, latency, Smart status and last changes.
+- [ ] Hover the readout: the tooltip shows the place, profile, FPS and latency (each in green or red), Smart status and last changes.
 
 ## Alert icon and performance monitor
 
 - [ ] The WildFPS alert icon is on screen at the top right by default.
-- [ ] Hover it: the tooltip shows severity, monitoring state, FPS and latency, recent hitches and top sources.
+- [ ] Hover it: the tooltip shows severity, monitoring state, FPS and latency (each in green or red), recent hitches and top sources.
 - [ ] Drag it to a new place. Release. The place is kept after `/reload`.
 - [ ] Left-click it without dragging. The Performance page opens.
 - [ ] Performance > **Show alert icon** hides and shows the icon.
@@ -52,6 +52,7 @@ Live behavior has not been tested yet. Use this list in the game after installin
 - [ ] Performance > **Monitor for stutters** turns stutter recording on and off.
 - [ ] Cause a hitch or wait for one: a short alert appears, and the Performance page lists it under Recent hitches.
 - [ ] Top stutter sources lists addons after addon hitches.
+- [ ] The alert icon is green when FPS and latency are fine. It turns red when FPS or latency is bad, and amber or red when the monitor sees a hitch. The `!` mark shows only when there is an issue.
 - [ ] Lua errors and blocked actions appear when one happens; the icon shows a red `!`.
 - [ ] Advice shows text after enough hitch data exists.
 - [ ] **Copy report** opens the report text; Ctrl+C copies it and Esc closes it.

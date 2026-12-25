@@ -367,6 +367,7 @@ UI.L = {
 	MINIMAP_FPS_TIP = "A small FPS and latency readout on the minimap: white at your target, yellow a little under it, red well under. Drag it to move it. Click it to open the performance report.",
 	FPS = "%d fps",
 	FPS_LATENCY = "%d fps  %d ms",
+	FPS_TIP_NOW = "Now: %d fps",
 	FPS_TIP_LATENCY = "Latency: %d ms (world)",
 	FPS_TIP_PLACE = "%s · %s",
 	FPS_TIP_PROFILE = "Profile: %s",

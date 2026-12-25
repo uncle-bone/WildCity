@@ -207,7 +207,11 @@ local function iconTip()
 
     local fps = floor((tonumber(ns.plain(GetFramerate())) or 0) + 0.5)
     local lat = UI.Latency and UI.Latency() or 0
-    add(format("Now: %d fps, %d ms latency.", fps, lat))
+    local green, red = COLOR[STATE.CALM], COLOR[STATE.CRITICAL]
+    local fpsOk = not UI.FpsHealthy or UI.FpsHealthy(fps)
+    local msOk = not UI.LatencyHealthy or UI.LatencyHealthy(lat)
+    add(format("Now: %d fps.", fps), fpsOk and green or red)
+    add(format("Latency: %d ms.", lat), msOk and green or red)
 
     local errCount = Errors:Fresh()
     if errCount > 0 then
@@ -282,6 +286,7 @@ local function buildIcon()
     button.bg:SetPoint("CENTER")
     button.logo = button:CreateTexture(nil, "ARTWORK")
     button.logo:SetTexture(LOGO)
+    button.logo:SetDesaturated(true)
     button.logo:SetSize(24, 24)
     button.logo:SetPoint("CENTER")
     local hov = button:CreateTexture(nil, "HIGHLIGHT")
@@ -291,7 +296,6 @@ local function buildIcon()
     button.badge = button:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     button.badge:SetPoint("TOPRIGHT", 4, 2)
     button.badge:SetText("!")
-    button.badge:SetTextColor(1, 0.25, 0.25)
     button.badge:Hide()
     button:SetScript("OnDragStart", dragIcon)
     button:SetScript("OnDragStop", stopIconDrag)
@@ -323,17 +327,26 @@ function Monitor:UpdateIcon()
     icon:Show()
 
     local fresh = Errors:Fresh() > 0
-    local color
-    if fresh then
-        color = COLOR[STATE.CRITICAL]
-    elseif not self:IsMonitoring() or self.throttled then
-        color = COLOR.THROTTLED
+    local fps = floor((tonumber(ns.plain(GetFramerate())) or 0) + 0.5)
+    local lat = UI.Latency and UI.Latency() or 0
+    local fpsOk = not UI.FpsHealthy or UI.FpsHealthy(fps)
+    local msOk = not UI.LatencyHealthy or UI.LatencyHealthy(lat)
+    local state = self.currentState or STATE.CALM
+    -- Green when all is well, amber when the monitor sees a hitch, red for a real issue. Off or capped: grey.
+    local color, alert
+    if not self:IsMonitoring() or self.throttled then
+        color, alert = COLOR.THROTTLED, false
+    elseif fresh or state == STATE.CRITICAL or not fpsOk or not msOk then
+        color, alert = COLOR[STATE.CRITICAL], true
+    elseif state == STATE.ELEVATED then
+        color, alert = COLOR[STATE.ELEVATED], true
     else
-        color = COLOR[self.currentState or STATE.CALM] or COLOR[STATE.CALM]
+        color, alert = COLOR[STATE.CALM], false
     end
     icon.logo:SetVertexColor(color[1], color[2], color[3])
     icon.bg:SetVertexColor(0.8, 0.8, 0.8, 1)
-    icon.badge:SetShown(fresh)
+    icon.badge:SetTextColor(color[1], color[2], color[3])
+    icon.badge:SetShown(alert)
     if UI.TooltipOwner and UI.TooltipOwner() == icon then UI.Tooltip(icon, iconTip()) end
 end
 
