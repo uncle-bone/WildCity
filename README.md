@@ -1,85 +1,84 @@
 # WildFPS
 
-> **[Download WildFPS 2.0.0 - Latest Stable](https://github.com/uncle-bone/WildFPS/releases/download/v2.0.0/WildFPS-2.0.0.zip)** ([release notes](https://github.com/uncle-bone/WildFPS/releases/tag/v2.0.0))
+> **[Download WildFPS 3.0.0 - Latest Stable](https://github.com/uncle-bone/WildFPS/releases/download/v3.0.0/WildFPS-3.0.0.zip)** ([release notes](https://github.com/uncle-bone/WildFPS/releases/tag/v3.0.0))
 
-**Latest stable release: WildFPS 2.0.0 for World of Warcraft Forever (interface 16001, 16002).**
+**Latest stable release: WildFPS 3.0.0 for World of Warcraft Forever (interface 16001, 16002).**
 The package contains one install folder, `WildFPS`.
 
-WildFPS combines two addons into one:
-
-- **WoW Forever Adaptive Graphics 1.0.4** - situation-aware graphics profiles, Adaptive live FPS tuning, benchmark, snapshots and restore.
-- **StutterAlert 1.2.4** - stutter detection, addon blame, performance report, error watch and on-screen alerts.
-
-Both are used with the authors' permission. WildFPS replaces the old WildCity addon.
+WildFPS is built on **Forever Smart Graphics 1.1.1** and includes the stutter monitoring of **StutterAlert 1.2.4** as one addon. Both are used with the authors' permission. There is one addon, one window, one settings table and one icon. You do not run StutterAlert beside WildFPS.
 
 ## Features
 
-- **Situation profiles:** Open World, Major City, Dungeon / M+, Raid, PvP / Battleground and Screenshot / Max. Each profile is built from your graphics card, screen size and memory, and set as high as your hardware allows.
-- **Auto-switching:** applies the profile for your zone or instance. It never changes settings during combat; a queued change waits until combat ends.
-- **Adaptive mode:** fine-tunes the active profile from live FPS, one setting group at a time, never above the profile and never in combat.
-- **Benchmark:** measures average FPS, 1% low and frame times, then suggests a one-step profile change.
-- **Restore and snapshots:** puts back the settings captured before WildFPS changed anything.
-- **Stutter detection:** records hitches, names the addon that caused them, and groups them by cause, zone, session and incident. The full report has tabs for Overview, Recent, Addons, Game, Costs, Sessions, Incidents, Errors and Share Report.
-- **On-screen stutter alerts:** a tinted button near the micro menu with toasts, a live tooltip, a pull summary and a Lua error watch.
-- **Movable FPS display on the minimap:** a small FPS readout attached to the minimap. Drag it anywhere to move it.
+- **Smart graphics profiles:** Graphics: Overview, Profiles, Locations and Smart mode. Each place uses its own profile, or one profile everywhere. Presets run from FPS to Ultra.
+- **Smart mode:** Starts from the place's profile and holds your target FPS. It learns each zone, lowers or raises settings as needed, and never changes settings in combat.
+- **Find my best settings:** Measures what each setting costs on this computer and builds a profile for your target FPS.
+- **Restore:** Puts back the graphics settings you had before WildFPS.
+- **Built-in performance monitor:** Watches frame times and addon cost. It records stutters, names the addon likely behind them, watches Lua errors and blocked actions, and gives advice. You can monitor it on the new **Performance** page.
+- **Movable alert icon:** A WildFPS icon on screen. Turn it on or off in Performance. Hover it for live information, drag it to move it, and click it to open the Performance page. Small alert pop-ups appear near it.
+- **FPS and latency on the minimap:** A small readout shows FPS and world latency. It turns white at your target, yellow a little under it and red well under. Drag it to move it. Click it to open the Performance page.
+- **City detection fix:** Capital cities such as Stormwind City are now recognised even when the game's map record is not marked as a city.
 
 ## Downloads
 
 Install the `WildFPS` folder from the ZIP into your `Interface/AddOns` folder. Do not install the ZIP file itself.
 
-- [WildFPS 2.0.0](https://github.com/uncle-bone/WildFPS/releases/download/v2.0.0/WildFPS-2.0.0.zip)
-- [Release notes](https://github.com/uncle-bone/WildFPS/releases/tag/v2.0.0)
+- [WildFPS 3.0.0](https://github.com/uncle-bone/WildFPS/releases/download/v3.0.0/WildFPS-3.0.0.zip)
+- [Release notes](https://github.com/uncle-bone/WildFPS/releases/tag/v3.0.0)
 
-Remove the old `WildCity`, `WoWForeverAdaptiveGraphics` and `StutterAlert` folders before you install WildFPS. Do not run them side by side. WildFPS copies your old WildCity adaptive settings and StutterAlert history once on first login.
+Remove the old `WildCity`, `ForeverSmartGraphics`, `StutterAlert` and old `WildFPS` folders before you install WildFPS 3.0.0. Do not run them side by side. On first login, WildFPS copies your Forever Smart Graphics settings and your StutterAlert history once.
 
 ## Open the window
 
-- Type `/wildfps`, `/wf`, `/wfps`, `/adaptive` or `/adgfx`.
-- Or left-click the WildFPS button on the minimap.
-- Or right-click the minimap button for the setup wizard.
+- Type `/wildfps`, `/wfps`, `/wf` or `/fsg`.
+- Or click the WildFPS button on the minimap ring.
+- Or click WildFPS in the AddOns list at the minimap.
 
-The window has nine tabs: Overview, Profiles, Tune, Compare, Benchmark, Restore, Effective, Log and Stutter.
+The left list has **Graphics**: Overview, Profiles, Locations, Smart mode; and **Addon**: Performance, Options.
 
 ## Commands
 
 | Command | |
 |---|---|
-| `/wildfps` (`/wf`, `/wfps`, `/adaptive`, `/adgfx`) | open the WildFPS window |
-| `/wildfps wizard` | open the setup wizard |
-| `/wildfps apply [world\|city\|dungeon\|raid\|pvp\|screenshot]` | apply a situation profile now |
-| `/wildfps auto [on\|off]` | turn auto-switching on or off |
-| `/wildfps live [on\|off\|reset]` | toggle Adaptive mode or reset its learning |
-| `/wildfps notices [off\|summary\|verbose]` | chat notices level |
-| `/wildfps logtab [on\|off]` | "Adaptive" chat log tab |
-| `/wildfps bench [seconds]` | run the benchmark |
+| `/wildfps` (`/wfps`, `/wf`, `/fsg`) | open the WildFPS window |
+| `/wildfps monitor` | open the Performance page |
+| `/wildfps monitor on` / `off` | start or stop stutter monitoring |
+| `/wildfps status` | show the current place, profile and Smart mode status |
+| `/wildfps smart on` / `off` | turn Smart mode on or off |
+| `/wildfps target <fps>` | set the target FPS |
+| `/wildfps goal <performance\|balanced\|fidelity\|battery>` | set the Smart mode goal |
+| `/wildfps findbest <fps>` | start Find my best settings |
+| `/wildfps finish` / `stop` | finish or stop Find my best settings |
 | `/wildfps restore` | restore your original graphics settings |
-| `/wildfps minimap` | show or hide the WildFPS minimap button |
-| `/wildfps fps` | show or hide the minimap FPS display |
-| `/wildfps report` | open the full stutter report (same as `/sa`) |
-| `/sa`, `/stutteralert` | open the full stutter report |
-| `/sa on` · `/sa off` | start or stop stutter monitoring |
-| `/sa reset` | reset the on-screen stutter button position |
+| `/wildfps whatsnew` | show what changed in this version |
+| `/wildfps report` | print the graphics report |
+| `/wildfps help` | list all commands |
 
-## FPS display on the minimap
+## FPS and latency on the minimap
 
-The FPS readout sits on top of the minimap by default. Hold the left mouse button on it and drag it where you want; the position is saved. Left-click it to open WildFPS. You can also hide it in **Overview** with **Show FPS display on minimap**, or with `/wildfps fps`.
+The minimap readout shows FPS and world latency, for example `60 fps  29 ms`. It sits on the minimap by default. Hold the left mouse button on it and drag it where you want; the position is saved. Left-click it to open the Performance page. Turn it on or off in **Options > Show FPS on minimap**. **Reset icon positions** on the Performance page puts it back in its default spot.
 
-The round WildFPS minimap button can also be dragged around the minimap rim.
+## Performance page
 
-## Stutter report
+The **Performance** page shows:
 
-The **Stutter** tab shows monitoring state, totals, top stutter sources and recent hitches. Use **Open full stutter report** for all details, **Stutter settings (menu)** for banners, sizes, growth direction, error flash and monitoring options, and **Clear stutter history** to start fresh.
+- Monitoring state, current FPS and latency, usual frame time, and totals since the last clear.
+- Top stutter sources with hitch counts and worst frame time.
+- Recent hitches, newest first.
+- Lua errors and blocked actions.
+- Advice based on your hitch data.
+- Checkboxes for **Monitor for stutters**, **Show alert icon** and **Show stutter alert pop-ups**.
+- Buttons for **Copy report**, **Reset icon positions** and **Clear history**.
 
-The colored button near the micro menu opens the report on left-click and the settings menu on right-click. Drag it when it is unlocked.
+The alert icon shows severity by color, a red `!` when there are new Lua errors, live information in its hover tooltip, and opens the Performance page when clicked. The old StutterAlert report window, menu and minimap button are removed.
 
 ## Saved settings
 
-WildFPS keeps settings in `WildFPSDB` and stutter history in `WildFPSStutterDB`. On the first login it copies settings once from `WFAdaptiveGraphicsDB` and history once from `StutterAlertDB`.
+WildFPS keeps everything in `WildFPSDB`: graphics settings, and `stutter` history for the performance monitor. On first login it copies settings once from `ForeverSmartGraphicsDB` and history once from `StutterAlertDB`. Old data from WildFPS 2.0.0 is ignored.
 
 ## Notes
 
 - Automated checks: Lua 5.1 syntax check for every file, package checks in `tests/check.lua`, and a ZIP build check. See [TESTING.md](TESTING.md) for the manual in-game checklist.
 - Live in-game behavior has **not** been tested yet.
-- Credits: adaptive graphics code from **WoW Forever Adaptive Graphics 1.0.4**; stutter detection and reporting code from **StutterAlert 1.2.4**; both used with the authors' permission. Original WildCity content is kept in the repository history and in the local `WildCity-backup-1.2.3.zip`.
+- Credits: graphics code from **Forever Smart Graphics 1.1.1** by HouseLegend (MIT); stutter detection and report engine from **StutterAlert 1.2.4**; window patterns from **Forever Controller Tweaks** (MIT); all used with the authors' permission. Original WildCity content is kept in the repository history and in the local `WildCity-backup-1.2.3.zip`.
 - License: MIT. See [WildFPS/LICENSE](WildFPS/LICENSE).
 - Repository: https://github.com/uncle-bone/WildFPS
