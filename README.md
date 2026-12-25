@@ -1,117 +1,85 @@
-# WildCity
+# WildFPS
 
-> **[Download WildCity 1.2.3 - Latest Stable](https://github.com/uncle-bone/WildCity/releases/download/v1.2.3/WildCity-1.2.3.zip)** ([release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.3))
+> **[Download WildFPS 2.0.0 - Latest Stable](https://github.com/uncle-bone/WildFPS/releases/download/v2.0.0/WildFPS-2.0.0.zip)** ([release notes](https://github.com/uncle-bone/WildFPS/releases/tag/v2.0.0))
 
-**Latest stable release: WildCity 1.2.3 for World of Warcraft Forever (interface 16001, 16002).**
-The package contains one install folder, `WildCity`.
+**Latest stable release: WildFPS 2.0.0 for World of Warcraft Forever (interface 16001, 16002).**
+The package contains one install folder, `WildFPS`.
 
-WildCity is an edited copy of CityMode 1.0.0 by zeroge (diegodiaz1256, MIT).
-It lowers view distance, environment detail, ground clutter, particles and draw distance in capital cities, can pause Spy (the PvP addon that lists nearby enemy players), and restores your own settings when you leave. It waits for combat to end before it changes anything.
+WildFPS combines two addons into one:
 
-Outside the chosen zones (capitals, added extra zones and low mode), capital mode changes nothing. Your normal settings stay as they are.
+- **WoW Forever Adaptive Graphics 1.0.4** - situation-aware graphics profiles, Adaptive live FPS tuning, benchmark, snapshots and restore.
+- **StutterAlert 1.2.4** - stutter detection, addon blame, performance report, error watch and on-screen alerts.
 
-Version 1.2.3 makes friendly nameplates hide cleanly (players and NPCs together) in both modes, makes the optional extra savings work in Adaptive mode too, and fixes Adaptive level steps so every setting of the new level is written.
+Both are used with the authors' permission. WildFPS replaces the old WildCity addon.
 
-Version 1.2.2 fixed Adaptive Graphics live tuning: it steps whole quality levels and learns the FPS your PC can hold. Version 1.2.1 made every main setting clickable in the WildCity settings panel.
+## Features
 
-Version 1.2.0 added **optional Adaptive Graphics**, merged from WoW Forever Adaptive Graphics 1.0.4 with the author's permission. It is **off by default**: capital mode works exactly as before until you tick "Use situation profiles instead of capital mode" in the WildCity settings, or run `/wildcity adaptive on`.
+- **Situation profiles:** Open World, Major City, Dungeon / M+, Raid, PvP / Battleground and Screenshot / Max. Each profile is built from your graphics card, screen size and memory, and set as high as your hardware allows.
+- **Auto-switching:** applies the profile for your zone or instance. It never changes settings during combat; a queued change waits until combat ends.
+- **Adaptive mode:** fine-tunes the active profile from live FPS, one setting group at a time, never above the profile and never in combat.
+- **Benchmark:** measures average FPS, 1% low and frame times, then suggests a one-step profile change.
+- **Restore and snapshots:** puts back the settings captured before WildFPS changed anything.
+- **Stutter detection:** records hitches, names the addon that caused them, and groups them by cause, zone, session and incident. The full report has tabs for Overview, Recent, Addons, Game, Costs, Sessions, Incidents, Errors and Share Report.
+- **On-screen stutter alerts:** a tinted button near the micro menu with toasts, a live tooltip, a pull summary and a Lua error watch.
+- **Movable FPS display on the minimap:** a small FPS readout attached to the minimap. Drag it anywhere to move it.
 
 ## Downloads
 
-Install the `WildCity` folder from the ZIP into your `Interface/AddOns` folder. Do not install the ZIP file itself.
+Install the `WildFPS` folder from the ZIP into your `Interface/AddOns` folder. Do not install the ZIP file itself.
 
-- [WildCity 1.2.3](https://github.com/uncle-bone/WildCity/releases/download/v1.2.3/WildCity-1.2.3.zip)
-- [Release notes](https://github.com/uncle-bone/WildCity/releases/tag/v1.2.3)
+- [WildFPS 2.0.0](https://github.com/uncle-bone/WildFPS/releases/download/v2.0.0/WildFPS-2.0.0.zip)
+- [Release notes](https://github.com/uncle-bone/WildFPS/releases/tag/v2.0.0)
 
-If you used CityMode or ModoCiudad, remove the old addon folder before you install WildCity. If both are loaded, WildCity turns itself off with a warning. If the separate WoW Forever Adaptive Graphics addon is loaded, WildCity's adaptive mode stays off until you remove it.
+Remove the old `WildCity`, `WoWForeverAdaptiveGraphics` and `StutterAlert` folders before you install WildFPS. Do not run them side by side. WildFPS copies your old WildCity adaptive settings and StutterAlert history once on first login.
 
-Open the settings with `/wildcity`, `/wc`, or Game Menu → Options → AddOns → **WildCity**. See [WildCity/README.md](WildCity/README.md) for the full settings, command and key binding list.
+## Open the window
 
-## What's new in 1.2.3
+- Type `/wildfps`, `/wf`, `/wfps`, `/adaptive` or `/adgfx`.
+- Or left-click the WildFPS button on the minimap.
+- Or right-click the minimap button for the setup wizard.
 
-- **Friendly nameplates hide all the way:** the "Hide friendly nameplates" option now hides friendly player nameplates, friendly NPC nameplates and the old-CVar name, so you no longer see half the names hidden and half still showing. Your own values come back when you leave the city.
-- **Extra savings work in Adaptive mode:** "Hide friendly nameplates", "Lower shadows" and "Lower spell effects" now also apply in the Major City situation of Adaptive Graphics. They stay in force at every Adaptive level and turn off again outside the city.
-- **Whole-level steps write every setting:** an Adaptive step now writes the complete new level, not only the settings that changed. The game rewrites several sliders when the base preset changes, so before this half the settings could stay at the preset's values.
-- **Clean start for Adaptive:** saved city values left over from capital mode are put back before Adaptive takes over and before the original snapshot is read.
-- **Tests:** 35 automated tests, including friendly nameplate hide/restore in both modes and whole-level step writes.
-
-## What's new in 1.2.2
-
-- **Adaptive mode now changes whole quality levels**: one step down lowers the base quality preset and every managed setting together. A step that raised FPS before is kept. The old tuning changed only five separate groups of settings and could report "CPU-limited" after one noisy try.
-- **Realistic FPS target**: when a lower level does not raise FPS, the step is reverted and the target for that situation is lowered to 95% of the FPS your PC holds. For example, a PC that holds 58 FPS gets a 55 FPS target instead of chasing 63 FPS forever.
-- **No more flapping**: while a situation is CPU-limited, adaptive holds its current level. It does not keep lowering and raising the same settings. Use "Reset Adaptive learning" (or `/adaptive live reset`) to try again.
-- **Old learning is cleared once**: the CPU-limited flags and targets saved by 1.2.1 are cleared on update so the new tuning starts clean.
-- **Clearer status**: the Overview tab, Profiles tab and Compare tab show the level, the learned target and why settings are held.
-
-## What's new in 1.2.1
-
-- **Clickable settings in the WildCity settings panel**: "Low mode in any zone" checkbox, "Show normal graphics for now" checkbox, "Print debug report" button and "Open setup wizard" button. These replace the need for `/wildcity low`, `/wildcity normal`, `/wildcity debug` and `/wildcity adaptive wizard`. The slash commands still work.
-- **Clearer hint**: the panel footer now points to the panel controls and `/wildcity help` instead of listing individual commands.
-
-## What was in 1.2.0
-
-### Optional Adaptive Graphics (off by default)
-
-- **Hardware scan and six situation profiles**: Open World, Major City, Dungeon / M+, Raid, PvP / Battleground and Screenshot / Max. Each profile is built from your graphics card, screen size and memory, and is set as high as your hardware allows.
-- **Automatic switching** when you change zone or enter an instance. Changes never run during combat; a pending change waits until combat ends.
-- **Live FPS fine-tuning**: one whole quality level down after sustained low FPS, one level back up after sustained headroom, never above the profile. A step that does not help is reverted, settings are held, and that situation's FPS target is lowered to what the PC can hold.
-- **Window** (`/adaptive`, `/adgfx`, or the Options button): Overview, Profiles, Tune, Compare, Benchmark, Restore, Effective values and Log tabs. A setup wizard opens on demand.
-- **Settings and commands**: `/wildcity adaptive on | off | window`, plus `/wildcity adaptive bench [seconds] | apply [situation] | restore | wizard | live [on|off|reset] | auto [on|off] | minimap`.
-
-### Changes made to the Adaptive Graphics code so it works better inside WildCity
-
-- **CVar access**: falls back to the global `GetCVar` / `SetCVar` / `GetCVarDefault` when the `C_CVar` table is absent, so it works on clients that expose only the global functions.
-- **ForeverVisuals compatibility**: saves and restores the hidden grass, weather and object-detail CVars (`groundEffectDensity`, `groundEffectDist`, `groundEffectFade`, `weatherDensity`, `lodObjectCullSize`, `lodObjectFadeScale`) that the graphics sliders rewrite, with a 0.7 s delayed re-check after restoring. When ForeverVisuals **Protect Values** is on, those CVars are left to ForeverVisuals: the addon does not write or verify them, does not report drift for them, and keeps a newer ForeverVisuals value chosen inside a city when you restore.
-- **Spy**: pauses Spy in the Major City situation with the same ownership rules as capital mode. If you turn Spy on or off by hand inside a city, WildCity lets go until the next visit.
-- **WildCity zone list**: Major City uses WildCity's capitals, disabled capitals and extra zones. `/wildcity add` and `/wildcity remove` work in adaptive mode too.
-- **Draw distance**: adds `farclip` to the managed CVars and the quality ladder, so adaptive profiles also lower and restore draw distance like capital mode.
-- **Combat**: manual applies are queued until combat ends, and fine-tune steps never run in combat.
-- **Mode hand-off**: capital mode and adaptive mode never run together. Turning adaptive on first restores capital mode's saved values. Turning it off restores your original settings, then lets capital mode take over if you are in a capital.
-- **Conflict guard**: refuses to start beside the separate WoW Forever Adaptive Graphics addon, beside CityMode or ModoCiudad, or while those old addons are loaded.
-- **One saved file**: adaptive settings live inside `WildCityDB.adaptive` (new SavedVariables need no extra file). Settings from a separate WoW Forever Adaptive Graphics install (`WFAdaptiveGraphicsDB`) are copied once, and the old data is kept.
-- **Quiet start-up**: when adaptive mode is off, nothing runs at login and no CVars change. The "Adaptive" chat tab is off by default, the minimap button is hidden by default, and the setup wizard opens only when you ask for it.
-- **Restore originals** now writes your original values back at once, with the side-effect handling above. Snapshot restore uses the same two-phase apply and verify pipeline as profiles.
-- **FPS source**: uses `GetFramerate`, with `GetFPS` as a fallback.
-- **`/wildcity debug`** now shows adaptive state, current situation, active profile level, fine-tune step and whether the separate addon is loaded.
-
-## What was in 1.1.3
-
-- **Key binding header fix:** the `WILDCITY` header is now set on the first binding only. Both bindings still appear under Key Bindings > WildCity.
-
-## What was in 1.1.2
-
-- **Key binding load fix:** removed `Bindings.xml` from `WildCity.toc`. WoW loads `Bindings.xml` automatically.
-
-## What was in 1.1.1
-
-- **ForeverVisuals compatibility:** WildCity saves and restores the hidden grass, weather and object-detail CVars that the graphics sliders rewrite, with a short delayed re-check. If ForeverVisuals **Protect Values** is on and you choose a newer ForeverVisuals value inside a city, WildCity keeps it on leaving. `/wildcity debug` shows the ForeverVisuals load and Protect Values state.
-
-## What was in 1.1.0
-
-- Low mode anywhere, temporary normal graphics, optional extra savings (friendly nameplates, shadows, spell effects), extra zones, conflict guard for CityMode/ModoCiudad, Spy handoff fix, `/wildcity debug`, automatic checks, and tag-driven releases.
+The window has nine tabs: Overview, Profiles, Tune, Compare, Benchmark, Restore, Effective, Log and Stutter.
 
 ## Commands
 
-Every main action is clickable in the WildCity settings panel. The commands below are still available.
+| Command | |
+|---|---|
+| `/wildfps` (`/wf`, `/wfps`, `/adaptive`, `/adgfx`) | open the WildFPS window |
+| `/wildfps wizard` | open the setup wizard |
+| `/wildfps apply [world\|city\|dungeon\|raid\|pvp\|screenshot]` | apply a situation profile now |
+| `/wildfps auto [on\|off]` | turn auto-switching on or off |
+| `/wildfps live [on\|off\|reset]` | toggle Adaptive mode or reset its learning |
+| `/wildfps notices [off\|summary\|verbose]` | chat notices level |
+| `/wildfps logtab [on\|off]` | "Adaptive" chat log tab |
+| `/wildfps bench [seconds]` | run the benchmark |
+| `/wildfps restore` | restore your original graphics settings |
+| `/wildfps minimap` | show or hide the WildFPS minimap button |
+| `/wildfps fps` | show or hide the minimap FPS display |
+| `/wildfps report` | open the full stutter report (same as `/sa`) |
+| `/sa`, `/stutteralert` | open the full stutter report |
+| `/sa on` · `/sa off` | start or stop stutter monitoring |
+| `/sa reset` | reset the on-screen stutter button position |
 
-- `/wildcity` (`/wc`, `/citymode`, `/cm`) - open settings
-- `/wildcity on` · `off` · `toggle` - automatic capital mode (not available while adaptive graphics is on)
-- `/wildcity status` - current state
-- `/wildcity low [on|off]` - low mode in any zone (no argument = toggle)
-- `/wildcity normal [on|off]` - show normal graphics for now (no argument = toggle)
-- `/wildcity add` · `remove` - add or remove the current zone
-- `/wildcity adaptive on | off | window` - turn Adaptive Graphics on or off, or open its window
-- `/wildcity adaptive bench [seconds] | apply [situation] | restore | wizard` - adaptive tools
-- `/wildcity debug` - print data for a bug report
-- `/wildcity help` - list commands
+## FPS display on the minimap
 
-`/adaptive` (`/adgfx`) opens the Adaptive Graphics window and takes the rest of the adaptive subcommands.
+The FPS readout sits on top of the minimap by default. Hold the left mouse button on it and drag it where you want; the position is saved. Left-click it to open WildFPS. You can also hide it in **Overview** with **Show FPS display on minimap**, or with `/wildfps fps`.
 
-Key bindings: Game Menu → Options → Key Bindings → **WildCity**.
+The round WildFPS minimap button can also be dragged around the minimap rim.
+
+## Stutter report
+
+The **Stutter** tab shows monitoring state, totals, top stutter sources and recent hitches. Use **Open full stutter report** for all details, **Stutter settings (menu)** for banners, sizes, growth direction, error flash and monitoring options, and **Clear stutter history** to start fresh.
+
+The colored button near the micro menu opens the report on left-click and the settings menu on right-click. Drag it when it is unlocked.
+
+## Saved settings
+
+WildFPS keeps settings in `WildFPSDB` and stutter history in `WildFPSStutterDB`. On the first login it copies settings once from `WFAdaptiveGraphicsDB` and history once from `StutterAlertDB`.
 
 ## Notes
 
-- Automated checks: 33 Lua 5.1 tests pass outside the game; package ZIP tests pass.
-- Live in-game behavior has **not** been tested yet. Use [TESTING.md](TESTING.md) for the manual checklist and benchmark method, and run `/wildcity debug` for bug reports.
-- CityMode is MIT licensed, Copyright (c) 2026 diegodiaz1256. See [WildCity/LICENSE](WildCity/LICENSE).
-- Adaptive Graphics code is merged from **WoW Forever Adaptive Graphics 1.0.4** and used with the author's permission. WildCity's changes to that code are listed above.
+- Automated checks: Lua 5.1 syntax check for every file, package checks in `tests/check.lua`, and a ZIP build check. See [TESTING.md](TESTING.md) for the manual in-game checklist.
+- Live in-game behavior has **not** been tested yet.
+- Credits: adaptive graphics code from **WoW Forever Adaptive Graphics 1.0.4**; stutter detection and reporting code from **StutterAlert 1.2.4**; both used with the authors' permission. Original WildCity content is kept in the repository history and in the local `WildCity-backup-1.2.3.zip`.
+- License: MIT. See [WildFPS/LICENSE](WildFPS/LICENSE).
+- Repository: https://github.com/uncle-bone/WildFPS

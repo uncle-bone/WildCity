@@ -27,10 +27,10 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
 
       - name: Check Lua syntax
-        run: luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua WildCity/AdaptiveCore.lua WildCity/AdaptiveMode.lua WildCity/AdaptiveUI.lua tests/wow_mock.lua tests/run.lua
+        run: find WildFPS -name '*.lua' -print0 | xargs -0 luac5.1 -p
 
-      - name: Run tests
-        run: lua5.1 tests/run.lua
+      - name: Run checks
+        run: lua5.1 tests/check.lua
 
       - name: Read version and verify tag
         id: version
@@ -38,13 +38,13 @@ jobs:
           TAG: ${{ github.event.release.tag_name || github.ref_name }}
         run: |
           set -euo pipefail
-          VERSION="$(sed -n 's/^## Version:[[:space:]]*//p' WildCity/WildCity.toc | tr -d '\r' | head -n 1)"
+          VERSION="$(sed -n 's/^## Version:[[:space:]]*//p' WildFPS/WildFPS.toc | tr -d '\r' | head -n 1)"
           if [ -z "$VERSION" ]; then
-            echo "No version found in WildCity/WildCity.toc" >&2
+            echo "No version found in WildFPS/WildFPS.toc" >&2
             exit 1
           fi
           if [ "$TAG" != "v$VERSION" ]; then
-            echo "Tag $TAG does not match WildCity.toc version $VERSION" >&2
+            echo "Tag $TAG does not match WildFPS.toc version $VERSION" >&2
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -55,10 +55,10 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          rm -f "WildCity-${VERSION}.zip"
-          zip -r -X "WildCity-${VERSION}.zip" WildCity -x '*.DS_Store'
-          unzip -t "WildCity-${VERSION}.zip"
-          unzip -l "WildCity-${VERSION}.zip"
+          rm -f "WildFPS-${VERSION}.zip"
+          zip -r -X "WildFPS-${VERSION}.zip" WildFPS -x '*.DS_Store'
+          unzip -t "WildFPS-${VERSION}.zip"
+          unzip -l "WildFPS-${VERSION}.zip"
 
       - name: Publish release asset
         env:
@@ -67,9 +67,9 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          ASSET="WildCity-${VERSION}.zip"
+          ASSET="WildFPS-${VERSION}.zip"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET" --clobber
           else
-            gh release create "$TAG" "$ASSET" --title "WildCity ${VERSION}" --generate-notes
+            gh release create "$TAG" "$ASSET" --title "WildFPS ${VERSION}" --generate-notes
           fi

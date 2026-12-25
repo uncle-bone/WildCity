@@ -1,19 +1,24 @@
--- WildCity Adaptive Graphics - core logic.
--- Merged from WoW Forever Adaptive Graphics 1.0.4 (used with permission) for WildCity.
--- Hardware detection, situation profiles, apply/verify, restore, snapshots and drift.
--- CVars change only on explicit user action or when the player turned auto-switching on.
--- Nothing changes during combat.
+-- WildFPS - Core logic
+-- Original code for World of Warcraft: Forever (interface 16001).
+-- Hardware detection, situation profiles, apply/verify, snapshots, drift and benchmark math.
+-- Writes CVars only on explicit user action (or when the user has switched auto-switching on).
 
 local ADDON_NAME, ns = ...
 ns = ns or {}
+-- Loaded twice (should never happen)? Reuse the first instance and stop the other files from registering again.
+if type(WFAdaptiveGraphics) == "table" and WFAdaptiveGraphics.coreLoaded then
+    ns.FT = WFAdaptiveGraphics
+    ns.dup = true
+    return WFAdaptiveGraphics
+end
 local FT = {}
 ns.FT = FT
+WFAdaptiveGraphics = FT
+FT.coreLoaded = true
 
-FT.NAME = "WildCity Adaptive Graphics"
-FT.VERSION = "1.2.3"
-FT.PREFIX = "|cff66ccffWildCity|r"
-local GOLD = "|cffe6b422"
-local R = "|r"
+FT.NAME = "WildFPS"
+FT.VERSION = "2.0.0"
+FT.PREFIX = "|cffe6b422WildFPS|r"
 
 -------------------------------------------------------------------------------
 -- Safe API wrappers (every client API is guarded; missing APIs degrade quietly)
@@ -26,11 +31,6 @@ end
 function FT.GetCVar(name)
     if C_CVar and C_CVar.GetCVar then
         local ok, v = safecall(C_CVar.GetCVar, name)
-        if ok and v ~= nil then return v end
-    end
-    -- Older and custom clients expose GetCVar as a global instead of C_CVar.
-    if type(GetCVar) == "function" then
-        local ok, v = safecall(GetCVar, name)
         if ok then return v end
     end
     return nil
@@ -39,10 +39,6 @@ end
 function FT.GetCVarDefault(name)
     if C_CVar and C_CVar.GetCVarDefault then
         local ok, v = safecall(C_CVar.GetCVarDefault, name)
-        if ok and v ~= nil then return v end
-    end
-    if type(GetCVarDefault) == "function" then
-        local ok, v = safecall(GetCVarDefault, name)
         if ok then return v end
     end
     return nil
@@ -50,24 +46,10 @@ end
 
 function FT.SetCVar(name, value)
     if InCombatLockdown and InCombatLockdown() then return false, "combat" end
-    if C_CVar and C_CVar.SetCVar then
-        local ok, res = safecall(C_CVar.SetCVar, name, tostring(value))
-        if not ok then return false, "error" end
-        return res ~= false
-    end
-    if type(SetCVar) == "function" then
-        local ok, res = safecall(SetCVar, name, tostring(value))
-        if not ok then return false, "error" end
-        return res ~= false
-    end
-    return false, "no api"
-end
-
--- Small sound helper shared with the interface file.
-function FT.Sound(kind)
-    if not (PlaySound and SOUNDKIT) then return end
-    local id = SOUNDKIT[kind]
-    if id then pcall(PlaySound, id) end
+    if not (C_CVar and C_CVar.SetCVar) then return false, "no api" end
+    local ok, res = safecall(C_CVar.SetCVar, name, tostring(value))
+    if not ok then return false, "error" end
+    return res ~= false
 end
 
 function FT.Print(msg)
@@ -75,7 +57,7 @@ function FT.Print(msg)
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
         DEFAULT_CHAT_FRAME:AddMessage(FT.PREFIX .. ": " .. tostring(msg))
     elseif print then
-        print("WildCity Adaptive Graphics: " .. tostring(msg))
+        print("WildFPS: " .. tostring(msg))
     end
 end
 
@@ -117,7 +99,6 @@ FT.CVARS = {
     { key = "lodObjectFadeScale",       label = "Object LOD fade",       min = 50, max = 200,  step = 10, group = "Advanced" },
     { key = "lodObjectCullSize",        label = "Object cull size",      min = 6,  max = 30,   step = 1,  group = "Advanced" },
     { key = "doodadLodScale",           label = "Doodad LOD scale",      min = 50, max = 200,  step = 10, group = "Advanced" },
-    { key = "farclip",                  label = "Draw distance (farclip)",min = 1000,max = 9000, step = 500, group = "Advanced" },
     { key = "ResampleAlwaysSharpen",    label = "Sharpening pass",       min = 0,  max = 1,    step = 1,  group = "Image" },
     { key = "ffxAntiAliasingMode",      label = "Anti-aliasing (4=CMAA2)",min = 0, max = 4,    step = 1,  group = "Image" },
     { key = "textureFilteringMode",     label = "Texture filtering (5=16x)",min = 0,max = 5,   step = 1,  group = "Image" },
@@ -126,46 +107,9 @@ FT.CVARS = {
     { key = "useMaxFPS",                label = "Frame cap enabled",     min = 0,  max = 1,    step = 1,  group = "Frame" },
     { key = "maxFPS",                   label = "Frame cap",             min = 30, max = 240,  step = 1,  group = "Frame" },
     { key = "vsync",                    label = "Vertical sync",         min = 0,  max = 1,    step = 1,  group = "Frame" },
-    -- Friendly nameplate CVars are managed only when "Hide friendly nameplates" is ticked in the
-    -- WildCity settings. They are hidden in Major City and put back to your own values elsewhere.
-    { key = "nameplateShowFriendlyPlayers", label = "Friendly player nameplates", min = 0, max = 1, step = 1, group = "Interface" },
-    { key = "nameplateShowFriends",         label = "Friendly nameplates (old CVar)", min = 0, max = 1, step = 1, group = "Interface" },
-    { key = "nameplateShowFriendlyNPCs",    label = "Friendly NPC nameplates", min = 0, max = 1, step = 1, group = "Interface" },
-    { key = "nameplateShowFriendlyNpcs",    label = "Friendly NPC nameplates (alt name)", min = 0, max = 1, step = 1, group = "Interface" },
 }
 FT.CVAR_BY_KEY = {}
--- Every CVar name the game may use for friendly player or friendly NPC nameplates. Names the
--- client does not register are skipped, so one list works on old and new clients.
-FT.NAMEPLATE_CVARS = {
-    "nameplateShowFriendlyPlayers", "nameplateShowFriends",
-    "nameplateShowFriendlyNPCs", "nameplateShowFriendlyNpcs",
-}
 for _, c in ipairs(FT.CVARS) do FT.CVAR_BY_KEY[c.key] = c end
-
--- CVars the graphics sliders rewrite as a side effect. WildCity saves and restores them.
-FT.SIDE_EFFECT_CVARS = ns.SIDE_EFFECT_CVARS or {
-    "groundEffectDensity", "groundEffectDist", "groundEffectFade",
-    "weatherDensity", "lodObjectCullSize", "lodObjectFadeScale",
-}
-FT.SIDE_SET = {}
-for _, key in ipairs(FT.SIDE_EFFECT_CVARS) do FT.SIDE_SET[key] = true end
-function FT.IsSideKey(key) return FT.SIDE_SET[key] == true end
-
--- ForeverVisuals Protect Values re-applies its stored grass, weather and object values after
--- any graphics change. When it is on, leave those CVars to ForeverVisuals instead of fighting.
-function FT.IsIgnored(key)
-    if not FT.SIDE_SET[key] then return false end
-    if type(ns.foreverVisualsProtectOn) == "function" then return ns.foreverVisualsProtectOn() end
-    return false
-end
-
-function FT.StandaloneLoaded()
-    return type(ns.isAddonLoaded) == "function" and ns.isAddonLoaded("WoWForeverAdaptiveGraphics") or false
-end
-
-function FT.IsEnabled()
-    return type(FT.db) == "table" and FT.db.enabled == true
-end
 
 -- The game's own Raid/Battleground slot (used only by "Write to game raid slot").
 FT.RAID_SLOT = {
@@ -211,7 +155,6 @@ local L = {
     lodObjectFadeScale        = { 80, 90, 100, 100, 110, 120, 140, 160, 180, 200 },
     lodObjectCullSize         = { 25, 22, 20, 18, 16, 14, 12, 10, 9, 8 },
     doodadLodScale            = { 80, 90, 100, 100, 110, 120, 140, 160, 180, 200 },
-    farclip                   = { 1000, 1500, 2000, 2500, 3000, 3500, 4500, 6000, 7500, 9000 },
     ResampleAlwaysSharpen     = { 0, 0, 1, 1, 1, 1, 1, 1, 1, 1 },
     ffxAntiAliasingMode       = { 1, 1, 2, 2, 4, 4, 4, 4, 4, 4 },
     textureFilteringMode      = { 1, 2, 3, 3, 4, 4, 5, 5, 5, 5 },
@@ -238,11 +181,6 @@ FT.SITUATIONS = {
 }
 FT.SIT_BY_ID = {}
 for i, s in ipairs(FT.SITUATIONS) do s.index = i; FT.SIT_BY_ID[s.id] = s end
-
-local function sitName(id)
-    local s = id and FT.SIT_BY_ID[id]
-    return s and s.name or tostring(id)
-end
 
 -------------------------------------------------------------------------------
 -- Hardware detection (in-game API + optional companion scan file)
@@ -442,43 +380,6 @@ function FT.LevelValues(level, hw, sitId)
     return v
 end
 
--- WildCity's optional "Extra savings" for an adaptive situation. In Major City: lower shadows,
--- lower spell effects and hide every friendly nameplate CVar the client has. In other situations
--- the friendly nameplates go back to the player's own values (from the original snapshot).
-function FT.ExtraOverrides(sitId, adb)
-    local out = {}
-    local wc = (type(ns.db) == "function") and ns.db() or nil
-    local extras = wc and wc.extras or {}
-    if sitId == "city" then
-        if extras.shadows then out.graphicsShadowQuality = tonumber(wc.city and wc.city.graphicsShadowQuality) or 0 end
-        if extras.spellEffects then out.graphicsSpellDensity = tonumber(wc.city and wc.city.graphicsSpellDensity) or 0 end
-    end
-    if extras.nameplates then
-        adb = adb or FT.db
-        local orig = adb and adb.original
-        for _, k in ipairs(FT.NAMEPLATE_CVARS) do
-            if FT.GetCVar(k) ~= nil then
-                local own = orig and orig[k]
-                if own ~= nil then out[k] = (sitId == "city") and 0 or own end
-            end
-        end
-    end
-    return out
-end
-
--- Put the player's own friendly nameplate values back (used when the option is turned off while
--- adaptive mode is active).
-function FT.RestoreNameplates()
-    local db = FT.db
-    if not (db and type(db.original) == "table") then return false end
-    local done = false
-    for _, k in ipairs(FT.NAMEPLATE_CVARS) do
-        local v = db.original[k]
-        if v ~= nil and FT.GetCVar(k) ~= nil then FT.SetCVar(k, v); done = true end
-    end
-    return done
-end
-
 -- Returns profiles[sitId] = { level, cap, target, values, desc }
 function FT.GenerateProfiles(hw, settings, db)
     local profiles = {}
@@ -496,7 +397,6 @@ function FT.GenerateProfiles(hw, settings, db)
                 if FT.CVAR_BY_KEY[k] and k ~= "RenderScale" then values[k] = val end
             end
         end
-        for k, val in pairs(FT.ExtraOverrides(sit.id, db)) do values[k] = val end
         profiles[sit.id] = { id = sit.id, name = sit.name, level = level, cap = cap,
             target = FT.TargetFPS(sit, cap), values = values, desc = sit.desc }
     end
@@ -537,7 +437,6 @@ function FT.ExpectedValues(id)
         local adj = db.lastApply and db.lastApply.sit == id and db.lastApply.adjusted
         if type(adj) == "table" then for k, x in pairs(adj) do v[k] = x end end
     end
-    for k in pairs(v) do if FT.IsIgnored(k) then v[k] = nil end end
     return v, p
 end
 
@@ -552,7 +451,7 @@ function FT.Diff(profile, original, expected)
         if exp == nil then exp = want end
         local orig = original and original[c.key]
         rows[#rows + 1] = { key = c.key, label = c.label, live = live, profile = want, expected = exp, original = orig,
-            drift = (exp ~= nil and live ~= nil and not FT.Same(live, exp) and not FT.IsIgnored(c.key)) }
+            drift = (exp ~= nil and live ~= nil and not FT.Same(live, exp)) }
     end
     return rows
 end
@@ -560,9 +459,11 @@ end
 -------------------------------------------------------------------------------
 -- Situation detection
 -------------------------------------------------------------------------------
--- The game's instances decide dungeon, raid and PvP. Otherwise WildCity's own zone list decides
--- Major City: the capitals it knows (minus any the player turned off) and the extra zones added
--- with /wildcity add. Everything else is Open World.
+local CAPITAL_MAPS = { [84]=true,[85]=true,[86]=true,[87]=true,[88]=true,[89]=true,[90]=true,[103]=true,[110]=true,
+    [1453]=true,[1454]=true,[1455]=true,[1456]=true,[1457]=true,[1458]=true,[1947]=true,[1954]=true }
+local CAPITAL_NAMES = { ["Stormwind City"]=true, ["Orgrimmar"]=true, ["Ironforge"]=true, ["Undercity"]=true,
+    ["Thunder Bluff"]=true, ["Darnassus"]=true, ["The Exodar"]=true, ["Silvermoon City"]=true, ["Shattrath City"]=true, ["Dalaran"]=true }
+
 function FT.DetectSituation()
     if IsInInstance then
         local ok, inInst, instType = safecall(IsInInstance)
@@ -572,9 +473,15 @@ function FT.DetectSituation()
             if instType == "pvp" or instType == "arena" then return "pvp" end
         end
     end
-    if type(ns.detectZone) == "function" then
-        local kind = ns.detectZone()
-        if kind == "capital" or kind == "extra" then return "city" end
+    local mapID
+    if C_Map and C_Map.GetBestMapForUnit then
+        local ok, id = safecall(C_Map.GetBestMapForUnit, "player")
+        if ok then mapID = id end
+    end
+    if mapID and CAPITAL_MAPS[mapID] then return "city" end
+    if GetRealZoneText then
+        local ok, zone = safecall(GetRealZoneText)
+        if ok and zone and CAPITAL_NAMES[zone] then return "city" end
     end
     return "world"
 end
@@ -594,7 +501,7 @@ function FT.ApplyValues(values, label, callback)
         local bad = {}
         for _, c in ipairs(FT.CVARS) do
             local v = values[c.key]
-            if v ~= nil and not FT.IsIgnored(c.key) then
+            if v ~= nil then
                 local got = FT.GetCVar(c.key)
                 if got ~= nil and not FT.Same(got, v) then bad[#bad + 1] = c.key end
             end
@@ -610,7 +517,7 @@ function FT.ApplyValues(values, label, callback)
     After(0.5, function()
         for _, c in ipairs(FT.CVARS) do
             local v = values[c.key]
-            if c.key ~= "graphicsQuality" and v ~= nil and not FT.IsIgnored(c.key) and FT.GetCVar(c.key) ~= nil then
+            if c.key ~= "graphicsQuality" and v ~= nil then
                 if FT.SetCVar(c.key, v) then result.applied = result.applied + 1
                 else result.failed[#result.failed + 1] = c.key end
             end
@@ -691,70 +598,49 @@ end
 -- Saved variables
 -------------------------------------------------------------------------------
 function FT.InitDB()
-    WildCityDB = type(WildCityDB) == "table" and WildCityDB or {}
-    local db = type(WildCityDB.adaptive) == "table" and WildCityDB.adaptive or {}
-    WildCityDB.adaptive = db
-    -- One-time copy of settings from a separate WoW Forever Adaptive Graphics install.
-    if not db._migrated then
-        if type(WFAdaptiveGraphicsDB) == "table" then
-            for k, v in pairs(WFAdaptiveGraphicsDB) do if db[k] == nil then db[k] = v end end
-        end
-        db._migrated = true
-    end
+    -- One-time copy of settings saved by the old WoW Forever Adaptive Graphics addon.
+    local legacy = rawget(_G, "WFAdaptiveGraphicsDB")
+    if type(WildFPSDB) ~= "table" and type(legacy) == "table" then WildFPSDB = legacy end
+    WildFPSDB = type(WildFPSDB) == "table" and WildFPSDB or {}
+    local db = WildFPSDB
     db.version = FT.VERSION
     db.levelOffsets = db.levelOffsets or {}
     db.custom = db.custom or {}
     db.benchRuns = db.benchRuns or {}
     db.snapshots = db.snapshots or {}
     db.adjusted = db.adjusted or {}
-    -- Adaptive learning from version 1.2.1 and older used single-setting steps and could mark a
-    -- situation CPU-limited by mistake. Start fresh with the whole-level learning.
-    if db.cpuLimitedVersion ~= 2 then
-        db.cpuLimited = {}
-        db.adaptTargets = {}
-        db.cpuLimitedVersion = 2
-    end
-    db.adaptTargets = db.adaptTargets or {}
-    db.minimap = db.minimap or { angle = 215, hide = true }
-    if db.autoSwitch == nil then db.autoSwitch = true end
+    db.minimap = db.minimap or { angle = 215, hide = false }
+    db.fpsMinimap = db.fpsMinimap or {}
+    if db.autoSwitch == nil then db.autoSwitch = true end    -- fully automatic by default (toggle in Overview)
     if db.notify == nil then db.notify = true end
     if db.adaptive == nil then db.adaptive = true end
-    if db.enabled == nil then db.enabled = false end
     db.log = db.log or {}
     db.cpuLimited = db.cpuLimited or {}
-    if db.logTab == nil then db.logTab = false end   -- no extra chat tab unless the player asks for it
-    if db.chatLevel ~= "off" and db.chatLevel ~= "summary" and db.chatLevel ~= "verbose" then db.chatLevel = "summary" end
+    if db.logTab == nil then db.logTab = true end
+    if db.chatLevel ~= "off" and db.chatLevel ~= "summary" and db.chatLevel ~= "verbose" then db.chatLevel = "summary" end        -- Adaptive mode on by default (toggle in Overview)
     FT.db = db
     return db
 end
 
-local function originalKeys()
-    local keys, seen = {}, {}
-    local function add(k) if not seen[k] then seen[k] = true; keys[#keys + 1] = k end end
-    for _, c in ipairs(FT.CVARS) do add(c.key) end
-    for _, key in ipairs(FT.SIDE_EFFECT_CVARS) do add(key) end
-    for _, rk in pairs(FT.RAID_SLOT) do add(rk) end
-    return keys
-end
-
--- Capture the player's graphics settings before WildCity Adaptive Graphics ever changes them.
+-- Capture the player's graphics settings before WildFPS ever changes them.
 function FT.CaptureOriginal()
     local db = FT.db
     if db.original then
-        -- Settings not managed in an earlier version were never written by this addon, so their live
+        -- Settings this addon did not manage in an earlier version were never written by it, so their live
         -- value is still the player's own: record it so Restore can cover them too.
         local added = false
-        for _, key in ipairs(originalKeys()) do
-            if db.original[key] == nil then
-                local live = FT.GetCVar(key)
-                local touched = db.lastApply and type(db.lastApply.readback) == "table" and db.lastApply.readback[key] ~= nil
-                if live ~= nil and not touched then db.original[key] = live; added = true end
+        for _, c in ipairs(FT.CVARS) do
+            if db.original[c.key] == nil then
+                local live = FT.GetCVar(c.key)
+                local touched = db.lastApply and type(db.lastApply.readback) == "table" and db.lastApply.readback[c.key] ~= nil
+                if live ~= nil and not touched then db.original[c.key] = live; added = true end
             end
         end
         return added
     end
     local snap = {}
-    for _, key in ipairs(originalKeys()) do snap[key] = FT.GetCVar(key) end
+    for _, c in ipairs(FT.CVARS) do snap[c.key] = FT.GetCVar(c.key) end
+    for _, rk in pairs(FT.RAID_SLOT) do snap[rk] = FT.GetCVar(rk) end
     db.original = snap
     db.originalTime = time and time() or 0
     db.originalBuild = FT.BuildString()
@@ -767,82 +653,6 @@ function FT.BuildString()
         if ok and version then return tostring(version) .. "." .. tostring(build) end
     end
     return "unknown"
-end
-
--------------------------------------------------------------------------------
--- Restore
--------------------------------------------------------------------------------
-local restoreGeneration = 0
-
--- Put the player's original values back at once. Used by Restore originals and when adaptive mode
--- is turned off. Side-effect CVars are written again after 0.7 s because the engine and
--- ForeverVisuals can rewrite them shortly after a graphics change. With ForeverVisuals Protect
--- Values on, a newer ForeverVisuals value chosen by the player is kept.
-function FT.RestoreOriginalNow(label)
-    local db = FT.db
-    if not (db and type(db.original) == "table") then return false end
-    restoreGeneration = restoreGeneration + 1
-    local gen = restoreGeneration
-    local orig = db.original
-    local protect = type(ns.foreverVisualsProtectOn) == "function" and ns.foreverVisualsProtectOn() or false
-    local function sideValue(key)
-        local old = orig[key]
-        if old == nil then return nil end
-        if protect then
-            local cur = FT.GetCVar(key)
-            if cur ~= nil and not FT.Same(cur, old) then return cur end
-        end
-        return old
-    end
-    -- Read the side-effect values first: restoring a preset also makes the engine rewrite them.
-    local sideRestore = {}
-    for _, key in ipairs(FT.SIDE_EFFECT_CVARS) do
-        local v = sideValue(key)
-        if v ~= nil then sideRestore[key] = v end
-    end
-    if orig.graphicsQuality ~= nil then FT.SetCVar("graphicsQuality", orig.graphicsQuality) end
-    for _, c in ipairs(FT.CVARS) do
-        local key = c.key
-        if key ~= "graphicsQuality" and not FT.SIDE_SET[key] and orig[key] ~= nil then
-            FT.SetCVar(key, orig[key])
-        end
-    end
-    -- Anything else captured (for example the game's Raid/Battleground slot values).
-    for key, v in pairs(orig) do
-        if FT.CVAR_BY_KEY[key] == nil and not FT.SIDE_SET[key] then FT.SetCVar(key, v) end
-    end
-    for key, v in pairs(sideRestore) do FT.SetCVar(key, v) end
-    db.activeSituation = nil
-    db.lastApply = nil
-    if FT.AdaptiveOnRestore then FT.AdaptiveOnRestore() end
-    if type(ns.resumeSpy) == "function" then ns.resumeSpy() end
-    if C_Timer and C_Timer.After then
-        C_Timer.After(0.7, function()
-            -- Not after adaptive mode was turned off: capital mode may already be lowering the city again.
-            if gen ~= restoreGeneration or not FT.IsEnabled() then return end
-            for key in pairs(sideRestore) do
-                local v = sideValue(key)
-                if v ~= nil then FT.SetCVar(key, v) end
-            end
-        end)
-    end
-    FT.Log("Restored " .. tostring(label or "your original settings") .. ".", "user")
-    return true
-end
-
-function FT.RestoreValues(values, label)
-    if type(values) ~= "table" then return end
-    local v = {}
-    for _, c in ipairs(FT.CVARS) do if values[c.key] ~= nil then v[c.key] = values[c.key] end end
-    FT.ApplyValues(v, label, function(res)
-        if res.blocked then FT.Print("Not in combat, please.") return end
-        FT.db.activeSituation = nil
-        FT.db.lastApply = nil
-        if FT.AdaptiveOnRestore then FT.AdaptiveOnRestore() end
-        if type(ns.resumeSpy) == "function" then ns.resumeSpy() end
-        FT.Print("Restored " .. tostring(label) .. ".")
-        if FT.UI and FT.UI.Refresh then FT.UI.Refresh() end
-    end)
 end
 
 function FT.TakeSnapshot(name)
@@ -875,222 +685,10 @@ end
 
 
 -------------------------------------------------------------------------------
--- Engine start/stop, apply, auto-switching and Spy pause (WildCity integration)
--------------------------------------------------------------------------------
-function FT.Regenerate()
-    local db = FT.db
-    if not db then return end
-    FT.hw = FT.DetectHardware()
-    local refresh = tonumber(db.refresh) or FT.hw.refresh or 60
-    FT.refresh = refresh
-    local origQ = db.original and tonumber(db.original.graphicsQuality)
-    FT.profiles, FT.baseLevel, FT.cap = FT.GenerateProfiles(FT.hw, { refresh = refresh, originalQuality = origQ }, db)
-    if FT.UI and FT.UI.Refresh then FT.UI.Refresh() end
-end
-
--- Pause Spy in Major City while adaptive mode is on (same ownership rules as capital mode).
-function FT.SyncSpy()
-    local db = FT.db
-    if not db then return end
-    local d = ns.db()
-    if db.enabled and db.activeSituation == "city" and d and d.pauseSpy then
-        -- If the player turns Spy on by hand inside the city, leave it alone until the next visit.
-        if not d.spyHandoff and type(ns.pauseSpy) == "function" then ns.pauseSpy() end
-    else
-        if d then d.spyHandoff = nil end
-        if type(ns.resumeSpy) == "function" then ns.resumeSpy() end
-    end
-end
-
-function FT.Start()
-    if not FT.db then FT.InitDB() end
-    local db = FT.db
-    if ns.conflictAddon then
-        db.enabled = false
-        return false
-    end
-    if FT.StandaloneLoaded() then
-        db.enabled = false
-        FT.Log("WoW Forever Adaptive Graphics is also loaded. WildCity Adaptive is off. Remove the old addon and reload.", "user")
-        return false
-    end
-    db.enabled = true
-    FT.applying = false
-    FT.applyingId = nil
-    FT.pending = nil
-    FT.queuedApply = nil
-    -- Saved values left by capital mode (for example after an update) belong to the player, not to
-    -- the city preset. Put them back before the original snapshot is read.
-    if type(ns.restoreStaleCapital) == "function" then ns.restoreStaleCapital() end
-    FT.CaptureOriginal()
-    FT.Regenerate()
-    if FT.AdaptiveInit then FT.AdaptiveInit() end
-    if FT.UI and FT.UI.BuildMinimapButton then FT.UI.BuildMinimapButton() end
-    if db.logTab and FT.LogTabSessionCheck then
-        FT.After(5, function() if FT.IsEnabled() then FT.LogTabSessionCheck() end end)
-    end
-    if db.autoSwitch then
-        FT.CheckSituation()
-    else
-        FT.SyncSpy()
-    end
-    if FT.UI and FT.UI.Refresh then FT.UI.Refresh() end
-    return true
-end
-
-function FT.Stop()
-    local db = FT.db
-    if not db then return end
-    db.enabled = false
-    FT.pending = nil
-    FT.applying = false
-    FT.applyingId = nil
-    FT.queuedApply = nil
-    FT.checkQueued = false
-    if type(db.original) == "table" then
-        FT.RestoreOriginalNow("your original settings")
-    else
-        if FT.AdaptiveOnRestore then FT.AdaptiveOnRestore() end
-        if type(ns.resumeSpy) == "function" then ns.resumeSpy() end
-    end
-    if FT.UI and FT.UI.Refresh then FT.UI.Refresh() end
-end
-
-function FT.ApplySituation(id, reason)
-    local profile = FT.profiles and FT.profiles[id]
-    if not profile then return end
-    if FT.applying then
-        -- one apply at a time; remember a different request and run it afterwards
-        if FT.applyingId ~= id then FT.queuedApply = { id = id, reason = reason } end
-        return
-    end
-    local db0 = FT.db
-    if not (db0 and db0.enabled) then
-        FT.Print("Adaptive graphics is off. Turn it on with /wildcity adaptive on.")
-        return
-    end
-    if InCombatLockdown and InCombatLockdown() then
-        FT.pending = { id = id, reason = reason }
-        FT.Log("In combat: " .. sitName(id) .. " will be applied when combat ends.", reason == "manual" and "user" or "detail")
-        return
-    end
-    FT.applying = true
-    FT.applyingId = id
-    if FT.AdaptiveOnProfileApplied then FT.AdaptiveOnProfileApplied(id) end
-    FT.ApplyValues(profile.values, profile.name, function(res)
-        FT.applying = false
-        FT.applyingId = nil
-        if res.blocked then
-            FT.pending = { id = id, reason = reason }
-            FT.Log("In combat: " .. sitName(id) .. " queued until combat ends.", "detail")
-            return
-        end
-        local db = FT.db
-        if not (db and db.enabled) then return end
-        local readback, adjusted = {}, {}
-        for k in pairs(profile.values) do readback[k] = FT.GetCVar(k) end
-        db.lastApply = { sit = id, level = profile.level, time = time and time() or 0, build = FT.BuildString(),
-            ver = FT.VERSION, readback = readback, adjusted = adjusted }
-        db.activeSituation = id
-        if FT.AdaptiveOnProfileApplied then FT.AdaptiveOnProfileApplied(id, nil, true) end
-        local adjustedNames, retriedNames = {}, {}
-        for k in pairs(profile.values) do if not res.adjusted[k] then db.adjusted[k] = nil end end
-        for k, a in pairs(res.adjusted) do
-            adjusted[k] = a.got
-            db.adjusted[k] = { req = a.req, got = a.got, build = FT.BuildString() }
-            adjustedNames[#adjustedNames + 1] = k .. " " .. a.req .. "->" .. a.got
-        end
-        for k in pairs(res.retried or {}) do if not res.adjusted[k] then retriedNames[#retriedNames + 1] = k end end
-        table.sort(adjustedNames); table.sort(retriedNames)
-        local msg = string.format("Applied %s%s%s (level %d/10, cap %d, target %d FPS).", GOLD, profile.name, R, profile.level, profile.cap, profile.target)
-        if #retriedNames > 0 then msg = msg .. " The client changed " .. #retriedNames .. " setting(s) after the preset; written again: " .. table.concat(retriedNames, ", ") .. "." end
-        if #adjustedNames > 0 then msg = msg .. " The client kept its own value for: " .. table.concat(adjustedNames, ", ") .. "." end
-        if #res.failed > 0 then msg = msg .. " Not accepted: " .. table.concat(res.failed, ", ") .. "." end
-        FT.Log(msg, reason == "manual" and "user" or "detail")
-        if reason == "auto" then
-            FT.FlushSummary(string.format("%s profile on (level %d)", profile.name, profile.level))
-        end
-        if FT.Sound then FT.Sound("IG_MAINMENU_OPTION_CHECKBOX_ON") end
-        FT.SyncSpy()
-        -- late check: the client sometimes finishes rewriting values after a preset change
-        FT.After(6, function()
-            local d2 = FT.db
-            if not (d2 and d2.enabled) then return end
-            if d2.activeSituation ~= id or FT.applying or (FT.adapt and FT.adapt.busy) then return end
-            if InCombatLockdown and InCombatLockdown() then return end
-            local exp = FT.ExpectedValues(id)
-            if not exp then return end
-            local fixed = {}
-            for _, c in ipairs(FT.CVARS) do
-                local want = exp[c.key]
-                local live = FT.GetCVar(c.key)
-                if want ~= nil and live ~= nil and not FT.IsIgnored(c.key) and not FT.Same(live, want) then
-                    FT.SetCVar(c.key, want)
-                    fixed[#fixed + 1] = c.key
-                end
-            end
-            if #fixed > 0 then FT.Log("Late check: wrote " .. #fixed .. " setting(s) again that the client had changed after the apply: " .. table.concat(fixed, ", ") .. ".", "detail") end
-        end)
-        if FT.UI and FT.UI.Refresh then FT.UI.Refresh() end
-        if FT.queuedApply then
-            local q = FT.queuedApply
-            FT.queuedApply = nil
-            FT.ApplySituation(q.id, q.reason)
-        end
-    end)
-end
-
-function FT.WriteRaidSlot()
-    if InCombatLockdown and InCombatLockdown() then FT.Print("Not in combat, please.") return end
-    local p = FT.profiles and FT.profiles.raid
-    if not p then return end
-    local vals = FT.RaidSlotValues(p.values)
-    local n = 0
-    if vals.RAIDgraphicsQuality then FT.SetCVar("RAIDgraphicsQuality", vals.RAIDgraphicsQuality) end
-    FT.After(0.3, function()
-        for k, v in pairs(vals) do
-            if k ~= "RAIDgraphicsQuality" and FT.SetCVar(k, v) then n = n + 1 end
-        end
-        FT.Print("Wrote the Raid profile into the game's Raid and Battleground graphics slot (" .. n .. " settings). Enable that slot in Options > Graphics for the game to use it.")
-    end)
-end
-
--- Zone events often arrive in pairs; coalesce them into one check.
-function FT.ScheduleCheck(delay)
-    if FT.checkQueued then return end
-    FT.checkQueued = true
-    FT.After(delay or 2, function()
-        FT.checkQueued = false
-        if FT.db and FT.db.enabled then FT.CheckSituation() end
-    end)
-end
-
-function FT.CheckSituation()
-    local db = FT.db
-    if not (db and db.enabled) then return end
-    if FT.StandaloneLoaded() then return end
-    FT.currentSituation = FT.DetectSituation()
-    if FT.applying then FT.ScheduleCheck(3); return end
-    local needs = false
-    if db.autoSwitch and db.original and not FT.pending then
-        if FT.currentSituation ~= db.activeSituation then needs = true
-        elseif db.lastApply and db.lastApply.ver ~= FT.VERSION then needs = true end   -- addon updated: refresh the profile once
-    end
-    if needs then
-        FT.pendingAdaptSummary = (FT.AdaptSummaryText and FT.AdaptSummaryText()) or FT.pendingAdaptSummary
-        FT.ApplySituation(FT.currentSituation, "auto")
-    else
-        FT.FlushSummary()
-    end
-    FT.SyncSpy()
-    if FT.UI and FT.UI.Refresh then FT.UI.Refresh() end
-end
-
--------------------------------------------------------------------------------
 -- Logging (panel log, "Adaptive" chat tab, chat notice levels)
 -------------------------------------------------------------------------------
 do
--- WoW Forever Adaptive Graphics - logging
+-- WildFPS - logging
 -- FT.Log(msg, kind): kind "user" (answer to something the player did), "summary" (one concise line)
 -- or "detail" (everything else). Every line goes to the panel log (kept in SavedVariables) and,
 -- when enabled, to a dedicated "Adaptive" chat tab. The main chat only gets what the Chat notices
@@ -1306,7 +904,7 @@ function FT.Log(msg, kind)
         if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
             DEFAULT_CHAT_FRAME:AddMessage(FT.PREFIX .. ": " .. msg)
         elseif print then
-            print("WildCity Adaptive Graphics: " .. plain)
+            print("WildFPS: " .. plain)
         end
     elseif db and db.logTab and not tabFrame and not noticed and (FT.logTabState == "nofree" or FT.logTabState == "unavailable") then
         noticed = true

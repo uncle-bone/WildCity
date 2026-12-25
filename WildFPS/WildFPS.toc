@@ -1,0 +1,43 @@
+## Interface: 16001, 16002
+## Title: |cffe6b422WildFPS|r
+## Notes: Situation-aware graphics profiles, Adaptive live FPS tuning, benchmark, and stutter detection with a full performance report, for World of Warcraft: Forever. /wildfps opens the window.
+## Notes-esES: Perfiles gráficos según la situación, ajuste adaptativo por FPS en vivo, prueba de rendimiento y detección de microtirones con un informe completo, para World of Warcraft: Forever. /wildfps abre la ventana.
+## Author: uncle-bone
+## Version: 2.0.0
+## X-License: MIT
+## X-Website: https://github.com/uncle-bone/WildFPS
+## SavedVariables: WildFPSDB, WildFPSStutterDB, WFAdaptiveGraphicsDB, StutterAlertDB
+## IconTexture: Interface\AddOns\WildFPS\Media\saicon
+## Category: User Interface
+
+# Libraries for the optional minimap button and addon compartment entry.
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\lib.xml
+
+# Stutter detection (merged from StutterAlert).
+Locale.lua
+Locales\Locales.xml
+Flavor.lua
+Constants.lua
+Database.lua
+Errors.lua
+Detector.lua
+GraphicsInfo.lua
+Advisor.lua
+Tracking.lua
+Listeners.lua
+Settings.lua
+
+# Situation-aware graphics and Adaptive mode (merged from WoW Forever Adaptive Graphics).
+Data\ExternalScan.lua
+Data\GpuLog.lua
+Core.lua
+UI.lua
+Adaptive.lua
+
+# Stutter report UI and wiring.
+Overlay.lua
+Launcher.lua
+Init.lua

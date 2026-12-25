@@ -17,15 +17,15 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
 
       - name: Check Lua syntax
-        run: luac5.1 -p WildCity/WildCity.lua WildCity/Options.lua WildCity/AdaptiveCore.lua WildCity/AdaptiveMode.lua WildCity/AdaptiveUI.lua tests/wow_mock.lua tests/run.lua
+        run: find WildFPS -name '*.lua' -print0 | xargs -0 luac5.1 -p
 
-      - name: Run tests
-        run: lua5.1 tests/run.lua
+      - name: Run checks
+        run: lua5.1 tests/check.lua
 
       - name: Check package build
         run: |
           set -euo pipefail
-          rm -f /tmp/WildCity-check.zip
-          zip -r -X /tmp/WildCity-check.zip WildCity -x '*.DS_Store'
-          unzip -t /tmp/WildCity-check.zip
-          unzip -l /tmp/WildCity-check.zip
+          rm -f /tmp/WildFPS-check.zip
+          zip -r -X /tmp/WildFPS-check.zip WildFPS -x '*.DS_Store'
+          unzip -t /tmp/WildFPS-check.zip
+          unzip -l /tmp/WildFPS-check.zip
