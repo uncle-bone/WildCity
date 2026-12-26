@@ -1,8 +1,8 @@
 # WildFPS
 
-> **[Download WildFPS 3.0.2 - Latest Stable](https://github.com/uncle-bone/WildFPS/releases/download/v3.0.2/WildFPS-3.0.2.zip)** ([release notes](https://github.com/uncle-bone/WildFPS/releases/tag/v3.0.2))
+> **[Download WildFPS 3.0.3 - Latest Stable](https://github.com/uncle-bone/WildFPS/releases/download/v3.0.3/WildFPS-3.0.3.zip)** ([release notes](https://github.com/uncle-bone/WildFPS/releases/tag/v3.0.3))
 
-**Latest stable release: WildFPS 3.0.2 for World of Warcraft Forever (interface 16001, 16002).**
+**Latest stable release: WildFPS 3.0.3 for World of Warcraft Forever (interface 16001, 16002).**
 The package contains one install folder, `WildFPS`.
 
 WildFPS is built on **Forever Smart Graphics 1.1.1** and includes the stutter monitoring of **StutterAlert 1.2.4** as one addon. Both are used with the authors' permission. There is one addon, one window, one settings table and one icon. You do not run StutterAlert beside WildFPS.
@@ -21,10 +21,10 @@ WildFPS is built on **Forever Smart Graphics 1.1.1** and includes the stutter mo
 
 Install the `WildFPS` folder from the ZIP into your `Interface/AddOns` folder. Do not install the ZIP file itself.
 
-- [WildFPS 3.0.2](https://github.com/uncle-bone/WildFPS/releases/download/v3.0.2/WildFPS-3.0.2.zip)
-- [Release notes](https://github.com/uncle-bone/WildFPS/releases/tag/v3.0.2)
+- [WildFPS 3.0.3](https://github.com/uncle-bone/WildFPS/releases/download/v3.0.3/WildFPS-3.0.3.zip)
+- [Release notes](https://github.com/uncle-bone/WildFPS/releases/tag/v3.0.3)
 
-Remove the old `WildCity`, `ForeverSmartGraphics`, `StutterAlert` and old `WildFPS` folders before you install WildFPS 3.0.2. Do not run them side by side. On first login, WildFPS copies your Forever Smart Graphics settings and your StutterAlert history once.
+Remove the old `WildCity`, `ForeverSmartGraphics`, `StutterAlert` and old `WildFPS` folders before you install WildFPS 3.0.3. Do not run them side by side. On first login, WildFPS copies your Forever Smart Graphics settings and your StutterAlert history once.
 
 ## Open the window
 

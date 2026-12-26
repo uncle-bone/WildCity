@@ -1,6 +1,10 @@
 -- Release notes shown once after each update.
 local _, ns = ...
 ns.NEWS = {
+	{ version = "3.0.3", date = "2026-12-26", blocks = {
+		{ "b", "Fixed: hovering the minimap FPS and latency readout could show a Lua error when the list of recent hitches contained a game hitch. The cause name now reads the right text table.", 1 },
+		{ "b", "The Performance page recent hitches list uses the same fix.", 1 },
+	} },
 	{ version = "3.0.2", date = "2026-12-26", blocks = {
 		{ "b", "The separate alert icon is gone. Its information is now in the tooltip of the FPS and latency readout on the minimap: severity, monitoring state, Lua errors, recent hitches and top stutter sources.", 1 },
 		{ "b", "Hover the minimap readout to see it. FPS and latency show once, each in green or red. Drag the readout to move it, and click it to open the Performance page.", 1 },

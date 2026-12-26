@@ -34,7 +34,7 @@ local function causeName(r)
         if r.culprit then return ns.CulpritLabel(r) end
         return M.UNKNOWN_SOURCE
     end
-    return ns.StripColor(L[r.causeKey or "HEADLINE_ENGINE"] or "Engine")
+    return ns.StripColor(M[r.causeKey or "HEADLINE_ENGINE"] or "Engine")
 end
 
 function Monitor:IsMonitoring()

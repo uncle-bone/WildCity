@@ -12,7 +12,7 @@ Live behavior has not been tested yet. Use this list in the game after installin
 ## Install and first login
 
 - [ ] Remove the `WildCity`, `ForeverSmartGraphics`, `StutterAlert` and old `WildFPS` folders first.
-- [ ] WildFPS 3.0.2 appears in the AddOns list and in the minimap AddOns list.
+- [ ] WildFPS 3.0.3 appears in the AddOns list and in the minimap AddOns list.
 - [ ] No Lua errors appear on login or `/reload`.
 - [ ] Your old Forever Smart Graphics profiles, locations, Smart settings and target FPS are still there.
 - [ ] Your old StutterAlert history is copied into the performance monitor.
