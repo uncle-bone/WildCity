@@ -63,7 +63,7 @@ local toc = (assert(read("WildFPS/WildFPS.toc"), "WildFPS/WildFPS.toc is missing
 
 -- TOC metadata
 local version = (toc:match("## Version:%s*([^\n]+)") or ""):gsub("%s+$", "")
-check("TOC version is 3.0.1", version == "3.0.1", version)
+check("TOC version is 3.0.2", version == "3.0.2", version)
 local interface = toc:match("## Interface:%s*([^\n]+)") or ""
 check("TOC supports interface 16001", interface:find("16001", 1, true) ~= nil, interface)
 check("TOC supports interface 16002", interface:find("16002", 1, true) ~= nil, interface)
@@ -125,9 +125,8 @@ check("Core no longer has the old slash global", not core:find("FOREVERSMARTGRAP
 check("Core mentions the monitor command in help", core:find("monitor on|off", 1, true) ~= nil)
 check("Core migrates old ForeverSmartGraphicsDB", core:find('rawget(_G, "ForeverSmartGraphicsDB")', 1, true) ~= nil)
 check("Core ignores old string-version WildFPSDB", core:find('type(stored.version) == "string"', 1, true) ~= nil)
-check("Core defaults monitor icon on", core:find("options.monitorIcon = bool(options.monitorIcon, true)", 1, true) ~= nil)
+check("Core no longer has the alert icon option", not core:find("monitorIcon", 1, true))
 check("Core defaults monitor alerts on", core:find("options.monitorAlerts = bool(options.monitorAlerts, true)", 1, true) ~= nil)
-check("Core stores saved monitor icon position", core:find("options.monitorIconPos", 1, true) ~= nil)
 check("Core stores saved minimap FPS position", core:find("options.fpsPos", 1, true) ~= nil)
 
 local files = listFiles()
@@ -173,20 +172,15 @@ check("Detector reports to ns.Monitor", has("WildFPS/Monitor/Detector.lua", "ns.
 check("Detector uses ns.Monitor for state", has("WildFPS/Monitor/Detector.lua", "ns.Monitor:Refresh(state)"))
 check("Detector uses ns.Monitor for throttle", has("WildFPS/Monitor/Detector.lua", "ns.Monitor:SetThrottled"))
 check("Monitor module defines ns.Monitor", has("WildFPS/Monitor/Monitor.lua", "ns.Monitor = Monitor"))
-check("Monitor module has the alert icon frame", has("WildFPS/Monitor/Monitor.lua", '"WildFPSAlertIcon"'))
-check("Alert icon is movable", has("WildFPS/Monitor/Monitor.lua", 'button:RegisterForDrag("LeftButton")') and has("WildFPS/Monitor/Monitor.lua", "function stopIconDrag"))
-check("Alert icon position is saved", has("WildFPS/Monitor/Monitor.lua", "ns.db.options.monitorIconPos ="))
-check("Alert icon has live hover tooltip", has("WildFPS/Monitor/Monitor.lua", "local function iconTip()") and has("WildFPS/Monitor/Monitor.lua", "UI.Tooltip(self, iconTip())"))
-check("Alert icon click opens the performance page", has("WildFPS/Monitor/Monitor.lua", 'UI.OpenPanel("monitor")'))
-check("Alert icon can be turned off", has("WildFPS/Monitor/Monitor.lua", "ns.db.options.monitorIcon == false"))
-check("Alert icon logo is desaturated before its status color", has("WildFPS/Monitor/Monitor.lua", "button.logo:SetDesaturated(true)"))
-check("Alert icon badge uses the status color and hides when calm", has("WildFPS/Monitor/Monitor.lua", "icon.badge:SetTextColor(color[1], color[2], color[3])") and has("WildFPS/Monitor/Monitor.lua", "icon.badge:SetShown(alert)"))
-check("Alert icon tooltip colors FPS and latency on their own", has("WildFPS/Monitor/Monitor.lua", "fpsOk and green or red") and has("WildFPS/Monitor/Monitor.lua", "msOk and green or red"))
+check("Monitor module no longer has the alert icon frame", not has("WildFPS/Monitor/Monitor.lua", '"WildFPSAlertIcon"') and not has("WildFPS/Monitor/Monitor.lua", "function Monitor:UpdateIcon"))
+check("Monitor adds severity, recent hitches and top sources to the minimap tooltip", has("WildFPS/Monitor/Monitor.lua", "function Monitor:AppendTipLines") and has("WildFPS/Monitor/Monitor.lua", "M.TT_SEVERITY") and has("WildFPS/Monitor/Monitor.lua", "M.TT_RECENT_HEADER") and has("WildFPS/Monitor/Monitor.lua", "M.TT_TOP_HEADER"))
+check("Monitor tooltip lines do not repeat FPS or latency", not has("WildFPS/Monitor/Monitor.lua", "Now: %d fps.") and not has("WildFPS/Monitor/Monitor.lua", "Latency: %d ms."))
+check("Alert pop-ups anchor to the minimap FPS readout when shown", has("WildFPS/Monitor/Monitor.lua", "UI.MinimapFpsFrame") and has("WildFPS/Panel/Panel.lua", "function UI.MinimapFpsFrame()"))
 check("Monitor pushes live alerts", has("WildFPS/Monitor/Monitor.lua", "function Monitor:PushToast"))
 check("Monitor pushes error alerts", has("WildFPS/Monitor/Monitor.lua", "function Monitor:PushErrorToast"))
 check("Monitor handles pull summaries", has("WildFPS/Monitor/Monitor.lua", "function Monitor:ShowPullSummary"))
 check("Monitor has on/off switch", has("WildFPS/Monitor/Monitor.lua", "function Monitor:SetMonitoring"))
-check("Monitor reset positions clears both saved positions", has("WildFPS/Monitor/Monitor.lua", "ns.db.options.monitorIconPos = nil") and has("WildFPS/Monitor/Monitor.lua", "ns.db.options.fpsPos = nil"))
+check("Monitor reset positions clears the saved FPS position", has("WildFPS/Monitor/Monitor.lua", "ns.db.options.fpsPos = nil") and not has("WildFPS/Monitor/Monitor.lua", "monitorIconPos"))
 check("Monitor command is registered", has("WildFPS/Monitor/Monitor.lua", "function ns.commands.monitor"))
 check("Monitor wires login and zone events", has("WildFPS/Monitor/Monitor.lua", 'ns.On("PLAYER_LOGIN"') and has("WildFPS/Monitor/Monitor.lua", 'ns.On("PLAYER_ENTERING_WORLD"'))
 check("Monitor writes sessions", has("WildFPS/Monitor/Monitor.lua", 'Tracking:StartSession("login")'))
@@ -205,10 +199,10 @@ check("Panel maps report/stutter keys to Performance", has("WildFPS/Panel/Panel.
 check("Options page comes after Performance", has("WildFPS/Panel/GeneralTab.lua", 'key = "general", order = 5'))
 local tab = read("WildFPS/Panel/MonitorTab.lua") or ""
 check("Performance page has monitor toggle", tab:find("Monitor for stutters", 1, true) ~= nil)
-check("Performance page has alert icon toggle", tab:find("Show alert icon", 1, true) ~= nil)
+check("Performance page has no alert icon toggle", not tab:find("Show alert icon", 1, true))
 check("Performance page has alert pop-up toggle", tab:find("Show stutter alert pop-ups", 1, true) ~= nil)
 check("Performance page has copy report button", tab:find('COPY = "Copy report"', 1, true) ~= nil)
-check("Performance page has reset positions button", tab:find('RESET = "Reset icon positions"', 1, true) ~= nil)
+check("Performance page has reset FPS position button", tab:find('RESET = "Reset FPS position"', 1, true) ~= nil)
 check("Performance page has clear history button", tab:find('CLEAR = "Clear history"', 1, true) ~= nil)
 check("Performance page shows status, sources, recent, errors and advice", tab:find("statusText", 1, true) ~= nil and tab:find("sourcesText", 1, true) ~= nil and tab:find("recentText", 1, true) ~= nil and tab:find("errorsText", 1, true) ~= nil and tab:find("adviceText", 1, true) ~= nil)
 check("Performance page reads the monitor report", tab:find("ns.Report.Text()", 1, true) ~= nil)
@@ -227,6 +221,7 @@ check("Minimap FPS tooltip mentions drag", has("WildFPS/Panel/Shared.lua", "Drag
 check("Minimap FPS format includes ms", has("WildFPS/Panel/Shared.lua", 'FPS_LATENCY = "%d fps  %d ms"'))
 check("Minimap FPS colors FPS and latency on their own", panel:find("function UI.FpsHealthy", 1, true) ~= nil and panel:find("function UI.LatencyHealthy", 1, true) ~= nil and panel:find("function UI.FpsLatencyText", 1, true) ~= nil and panel:find("UI.FpsLatencyText(fps", 1, true) ~= nil)
 check("Minimap FPS tooltip has colored FPS and latency lines", panel:find("L.FPS_TIP_NOW, fps", 1, true) ~= nil and panel:find("L.FPS_TIP_LATENCY, ms", 1, true) ~= nil)
+check("Minimap FPS tooltip includes the monitor lines", panel:find("AppendTipLines(lines)", 1, true) ~= nil)
 check("Minimap button still exists", panel:find('"WildFPSMinimapButton"', 1, true) ~= nil)
 check("Minimap button click still toggles window", panel:find("ns.TogglePanel()", 1, true) ~= nil)
 check("Compartment functions are WildFPS_", has("WildFPS/Panel/Panel.lua", "function WildFPS_OnCompartmentClick()"))
@@ -242,6 +237,8 @@ check("Location hearth guess also knows capital names", loc:find("not isCapitalN
 
 -- News, docs, license
 local news = read("WildFPS/NewsData.lua") or ""
+check("News has a 3.0.2 entry", news:find('version = "3.0.2"', 1, true) ~= nil)
+check("News 3.0.2 says the alert icon is gone", news:find("alert icon is gone", 1, true) ~= nil)
 check("News has a 3.0.1 entry", news:find('version = "3.0.1"', 1, true) ~= nil)
 check("News has a 3.0.0 entry", news:find('version = "3.0.0"', 1, true) ~= nil)
 check("News 3.0.0 names Forever Smart Graphics", news:find("built on Forever Smart Graphics", 1, true) ~= nil)
@@ -254,15 +251,15 @@ check("License credits Forever Smart Graphics", license:find("Forever Smart Grap
 check("License credits StutterAlert", license:find("StutterAlert", 1, true) ~= nil)
 check("License has uncle-bone copyright", license:find("Copyright (c) 2026 uncle-bone", 1, true) ~= nil)
 local readme = read("README.md") or ""
-check("README is for 3.0.1", readme:find("WildFPS 3.0.1", 1, true) ~= nil)
+check("README is for 3.0.2", readme:find("WildFPS 3.0.2", 1, true) ~= nil)
 check("README names Forever Smart Graphics", readme:find("Forever Smart Graphics 1.1.1", 1, true) ~= nil)
 check("README says StutterAlert is included as one addon", readme:find("as one addon", 1, true) ~= nil)
 check("README does not describe old adaptive addon", not readme:find("WoW Forever Adaptive Graphics", 1, true))
-check("README names the alert icon", readme:find("Movable alert icon", 1, true) ~= nil)
+check("README says there is no separate alert icon", readme:find("no separate alert icon", 1, true) ~= nil)
 check("README names latency on the minimap", readme:find("FPS and world latency", 1, true) ~= nil)
 check("TESTING has the Stormwind city check", has("TESTING.md", "Stormwind City"))
 check("TESTING has the latency and drag check", has("TESTING.md", "world latency") and has("TESTING.md", "Left-click the readout without dragging"))
-check("TESTING has the alert icon check", has("TESTING.md", "Drag it to a new place") and has("TESTING.md", "Hover it: the tooltip"))
+check("TESTING has the merged tooltip check", has("TESTING.md", "There is no separate alert icon") and has("TESTING.md", "Hover the minimap readout"))
 
 -- Forbidden old contact info in addon code and TOC
 local badAuthor = {}
@@ -272,7 +269,7 @@ for _, entry in ipairs(luaFiles) do
 end
 check("No old author contact in addon code", #badAuthor == 0, table.concat(badAuthor, ", "))
 check("TOC has no old author", not toc:find("HouseLegend", 1, true) and not toc:find("racha", 1, true))
-check("TOC version label matches 3.0.1 style", version == "3.0.1")
+check("TOC version label matches 3.0.2 style", version == "3.0.2")
 
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

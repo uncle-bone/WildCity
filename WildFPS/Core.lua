@@ -367,14 +367,11 @@ local function loadDB()
 	options.fpsPulse = bool(options.fpsPulse, true)
 	local minimap = asTable(options.minimap)
 	options.minimap = { shown = bool(minimap.shown, true), angle = finite(minimap.angle) and minimap.angle % 360 or 200 }
-	-- The performance monitor's alert icon and pop-up alerts: both on by default.
-	options.monitorIcon = bool(options.monitorIcon, true)
+	-- The performance monitor's pop-up alerts: on by default.
 	options.monitorAlerts = bool(options.monitorAlerts, true)
-	-- Saved top-left corners (UIParent units from the bottom left) of the movable alert icon and FPS readout.
+	-- Saved top-left corner (UIParent units from the bottom left) of the movable FPS readout.
 	local function validCorner(value) return type(value) == "table" and finite(value.x) and finite(value.y) end
-	if options.monitorIconPos ~= nil and not validCorner(options.monitorIconPos) then fix("options.monitorIconPos") end
 	if options.fpsPos ~= nil and not validCorner(options.fpsPos) then fix("options.fpsPos") end
-	options.monitorIconPos = validCorner(options.monitorIconPos) and { x = options.monitorIconPos.x, y = options.monitorIconPos.y } or nil
 	options.fpsPos = validCorner(options.fpsPos) and { x = options.fpsPos.x, y = options.fpsPos.y } or nil
 	local pos = options.calibratePos
 	local validPos = type(pos) == "table" and type(pos.point) == "string" and finite(pos.x) and finite(pos.y)
