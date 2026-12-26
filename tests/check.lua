@@ -63,7 +63,7 @@ local toc = (assert(read("WildFPS/WildFPS.toc"), "WildFPS/WildFPS.toc is missing
 
 -- TOC metadata
 local version = (toc:match("## Version:%s*([^\n]+)") or ""):gsub("%s+$", "")
-check("TOC version is 3.0.2", version == "3.0.2", version)
+check("TOC version is 3.0.3", version == "3.0.3", version)
 local interface = toc:match("## Interface:%s*([^\n]+)") or ""
 check("TOC supports interface 16001", interface:find("16001", 1, true) ~= nil, interface)
 check("TOC supports interface 16002", interface:find("16002", 1, true) ~= nil, interface)
@@ -175,6 +175,8 @@ check("Monitor module defines ns.Monitor", has("WildFPS/Monitor/Monitor.lua", "n
 check("Monitor module no longer has the alert icon frame", not has("WildFPS/Monitor/Monitor.lua", '"WildFPSAlertIcon"') and not has("WildFPS/Monitor/Monitor.lua", "function Monitor:UpdateIcon"))
 check("Monitor adds severity, recent hitches and top sources to the minimap tooltip", has("WildFPS/Monitor/Monitor.lua", "function Monitor:AppendTipLines") and has("WildFPS/Monitor/Monitor.lua", "M.TT_SEVERITY") and has("WildFPS/Monitor/Monitor.lua", "M.TT_RECENT_HEADER") and has("WildFPS/Monitor/Monitor.lua", "M.TT_TOP_HEADER"))
 check("Monitor tooltip lines do not repeat FPS or latency", not has("WildFPS/Monitor/Monitor.lua", "Now: %d fps.") and not has("WildFPS/Monitor/Monitor.lua", "Latency: %d ms."))
+check("Monitor cause names use the monitor locale", has("WildFPS/Monitor/Monitor.lua", 'M[r.causeKey or "HEADLINE_ENGINE"]') and not has("WildFPS/Monitor/Monitor.lua", "L[r.causeKey"))
+check("Performance page cause names use the monitor locale", has("WildFPS/Panel/MonitorTab.lua", 'M[r.causeKey or "HEADLINE_ENGINE"]') and not has("WildFPS/Panel/MonitorTab.lua", "L[r.causeKey"))
 check("Alert pop-ups anchor to the minimap FPS readout when shown", has("WildFPS/Monitor/Monitor.lua", "UI.MinimapFpsFrame") and has("WildFPS/Panel/Panel.lua", "function UI.MinimapFpsFrame()"))
 check("Monitor pushes live alerts", has("WildFPS/Monitor/Monitor.lua", "function Monitor:PushToast"))
 check("Monitor pushes error alerts", has("WildFPS/Monitor/Monitor.lua", "function Monitor:PushErrorToast"))
@@ -237,6 +239,7 @@ check("Location hearth guess also knows capital names", loc:find("not isCapitalN
 
 -- News, docs, license
 local news = read("WildFPS/NewsData.lua") or ""
+check("News has a 3.0.3 entry", news:find('version = "3.0.3"', 1, true) ~= nil)
 check("News has a 3.0.2 entry", news:find('version = "3.0.2"', 1, true) ~= nil)
 check("News 3.0.2 says the alert icon is gone", news:find("alert icon is gone", 1, true) ~= nil)
 check("News has a 3.0.1 entry", news:find('version = "3.0.1"', 1, true) ~= nil)
@@ -251,7 +254,7 @@ check("License credits Forever Smart Graphics", license:find("Forever Smart Grap
 check("License credits StutterAlert", license:find("StutterAlert", 1, true) ~= nil)
 check("License has uncle-bone copyright", license:find("Copyright (c) 2026 uncle-bone", 1, true) ~= nil)
 local readme = read("README.md") or ""
-check("README is for 3.0.2", readme:find("WildFPS 3.0.2", 1, true) ~= nil)
+check("README is for 3.0.3", readme:find("WildFPS 3.0.3", 1, true) ~= nil)
 check("README names Forever Smart Graphics", readme:find("Forever Smart Graphics 1.1.1", 1, true) ~= nil)
 check("README says StutterAlert is included as one addon", readme:find("as one addon", 1, true) ~= nil)
 check("README does not describe old adaptive addon", not readme:find("WoW Forever Adaptive Graphics", 1, true))
@@ -269,7 +272,7 @@ for _, entry in ipairs(luaFiles) do
 end
 check("No old author contact in addon code", #badAuthor == 0, table.concat(badAuthor, ", "))
 check("TOC has no old author", not toc:find("HouseLegend", 1, true) and not toc:find("racha", 1, true))
-check("TOC version label matches 3.0.2 style", version == "3.0.2")
+check("TOC version label matches 3.0.3 style", version == "3.0.3")
 
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end
