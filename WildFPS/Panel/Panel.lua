@@ -644,9 +644,10 @@ ns.On("FSG_READY", UI.UpdateMinimapButton)
 -- 23 wide button centred on it: Mainline/Minimap.xml:25-44, Camelot/MinimapTrackingButton.xml:11), clear of the
 -- button's 3 px overhang; without that, under the zone box with left edges aligned and the count's 1 overlap; without
 -- any, under the minimap. No other background: if the atlas is missing it shows no frame.
--- White normally; yellow within 15% under the goal (Smart's goal, else the target), red below. A plain button on
--- UIParent: only its own anchors and scale are set (nothing of Blizzard's is written), mouse only, up in combat. A
--- ticker every 0.5 s runs only while the option is on; it hides with the minimap.
+-- Each number is green when it is fine and red when it is not. Its hover tooltip also shows the monitor's severity,
+-- Lua errors, recent hitches and top stutter sources. A plain button on UIParent: only its own anchors and scale are
+-- set (nothing of Blizzard's is written), mouse only, up in combat. A ticker every 0.5 s runs only while the option
+-- is on; it hides with the minimap.
 local FPS_EVERY, FPS_WARN, FPS_H, FPS_PAD, FPS_OVERLAP, FPS_GAP = 0.5, 0.85, 23, 16, 1, 4
 local FPS_ATLAS, FPS_CAP = "ui-hud-minimap-header-button", 10
 local FPS_COLORS = { good = HIGHLIGHT_FONT_COLOR, warn = YELLOW_FONT_COLOR, bad = RED_FONT_COLOR }
@@ -725,6 +726,7 @@ local function fpsTip(self)
 		{ text = string.format(L.FPS_TIP_LATENCY, ms), color = UI.HealthColor(UI.LatencyHealthy(ms)) },
 	}
 	if ns.Smart and ns.Smart.Enabled() then lines[#lines + 1] = string.format(L.FPS_TIP_SMART, UI.SmartStatus(ns.Smart.State()), math.floor(fpsGoal() + 0.5)) end
+	if ns.Monitor and ns.Monitor.AppendTipLines then ns.Monitor:AppendTipLines(lines) end
 	if #batches > 0 then
 		lines[#lines + 1] = { text = L.FPS_TIP_CHANGES, color = { NORMAL_FONT_COLOR:GetRGB() } }
 		local shown = 0
@@ -864,6 +866,11 @@ local function buildMinimapFps()
 	frame:SetScript("OnLeave", function(self) UI.HideTooltip(self) end)
 	frame:Hide()
 	fpsFrame = frame
+end
+
+-- The minimap readout when it is on screen: the monitor's alert notices gather near it.
+function UI.MinimapFpsFrame()
+	return fpsFrame and fpsFrame:IsShown() and fpsFrame or nil
 end
 
 function UI.UpdateMinimapFps()

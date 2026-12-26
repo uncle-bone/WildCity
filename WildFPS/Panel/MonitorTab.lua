@@ -14,17 +14,15 @@ local T = {
     INTRO = "WildFPS watches frame times and addon cost while you play. It records hitches, names the addon likely behind them, watches Lua errors and gives advice. You can also open this page with /wildfps monitor.",
     MONITOR = "Monitor for stutters",
     MONITOR_TIP = "Records hitches and addon cost. Off: no frames or events are recorded.",
-    ICON = "Show alert icon",
-    ICON_TIP = "A movable WildFPS icon on screen. Hover it for live information. Click it to open this page. Drag it to move it.",
     ALERTS = "Show stutter alert pop-ups",
-    ALERTS_TIP = "Small notices near the alert icon when a hitch or a Lua error is found.",
+    ALERTS_TIP = "Small notices on screen when a hitch or a Lua error is found.",
     NOW = "Right now",
     SOURCES = "Top stutter sources (since last cleared)",
     RECENT = "Recent hitches (newest first)",
     ERRORS = "Lua errors and blocked actions",
     ADVICE = "Advice",
     COPY = "Copy report",
-    RESET = "Reset icon positions",
+    RESET = "Reset FPS position",
     CLEAR = "Clear history",
     COPY_TITLE = "Report text - press Ctrl+C to copy, Esc to close",
     CLEAR_CONFIRM = "Clear the stutter history?",
@@ -190,22 +188,17 @@ end
 
 local OPTIONS = {
     { label = T.MONITOR, tip = T.MONITOR_TIP, row = true },
-    { label = T.ICON, tip = T.ICON_TIP, row = true },
     { label = T.ALERTS, tip = T.ALERTS_TIP, row = true },
 }
 
 local function rowState(i)
     if i == 1 then return ns.Monitor:IsMonitoring() end
-    if i == 2 then return ns.db.options.monitorIcon ~= false end
     return ns.db.options.monitorAlerts ~= false
 end
 
 local function setRow(i)
     if i == 1 then
         ns.Monitor:SetMonitoring(not ns.Monitor:IsMonitoring())
-    elseif i == 2 then
-        ns.db.options.monitorIcon = not (ns.db.options.monitorIcon ~= false)
-        ns.Monitor:UpdateIcon()
     else
         ns.db.options.monitorAlerts = not (ns.db.options.monitorAlerts ~= false)
         if not ns.db.options.monitorAlerts then ns.Monitor:ClearToasts() end
@@ -222,7 +215,7 @@ end
 
 local function resetPositions()
     ns.Monitor:ResetPositions()
-    if UI.Flash then UI.Flash("Icon positions reset.") end
+    if UI.Flash then UI.Flash("FPS position reset.") end
     refresh()
 end
 
@@ -288,7 +281,7 @@ local function refreshPage(content)
     end
     flow:Add(content.buttons, N.BUTTON_H)
     nodes[#nodes + 1] = UI.Node(window, content.buttons.buttons[1], copyReport, { tip = { title = T.COPY, lines = { "Shows the performance report as plain text, ready to copy and share." }, side = "right" } })
-    nodes[#nodes + 1] = UI.Node(window, content.buttons.buttons[2], resetPositions, { tip = { title = T.RESET, lines = { "Puts the alert icon and the minimap FPS readout back in their default places." }, side = "right" } })
+    nodes[#nodes + 1] = UI.Node(window, content.buttons.buttons[2], resetPositions, { tip = { title = T.RESET, lines = { "Puts the minimap FPS readout back in its default place." }, side = "right" } })
     nodes[#nodes + 1] = UI.Node(window, content.buttons.buttons[3], clearHistory, { tip = { title = T.CLEAR, lines = { T.CLEAR_CONFIRM_SUB }, side = "right" } })
 
     flow:Add(content.nowSection, N.SECTION_H, 0)

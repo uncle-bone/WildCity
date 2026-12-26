@@ -1,6 +1,12 @@
 -- Release notes shown once after each update.
 local _, ns = ...
 ns.NEWS = {
+	{ version = "3.0.2", date = "2026-12-26", blocks = {
+		{ "b", "The separate alert icon is gone. Its information is now in the tooltip of the FPS and latency readout on the minimap: severity, monitoring state, Lua errors, recent hitches and top stutter sources.", 1 },
+		{ "b", "Hover the minimap readout to see it. FPS and latency show once, each in green or red. Drag the readout to move it, and click it to open the Performance page.", 1 },
+		{ "b", "Stutter alert pop-ups now appear near the minimap readout, or at the top centre of the screen when the readout is off.", 1 },
+		{ "b", "Performance page: the Show alert icon checkbox is removed. Reset FPS position puts the minimap readout back in its default place.", 1 },
+	} },
 	{ version = "3.0.1", date = "2026-12-25", blocks = {
 		{ "b", "The FPS and latency readout on the minimap now colors each number on its own: green when it is fine, red when it is not. FPS is fine at 60 or more, or at your target when your target is under 60. Latency is fine at 100 ms or less.", 1 },
 		{ "b", "The alert icon now turns green when all is well, amber when the monitor sees a hitch, and red for a real issue. Its ! mark stays hidden while all is well. The hover tooltip shows FPS and latency in green or red.", 1 },

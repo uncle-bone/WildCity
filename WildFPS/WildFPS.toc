@@ -2,7 +2,7 @@
 ## Title: |cffe6b422WildFPS|r
 ## Notes: Smart graphics profiles that adapt to each place and hold your target FPS, with a built-in performance monitor for stutters, addon cost and Lua errors. /wildfps opens the window.
 ## Author: uncle-bone
-## Version: 3.0.1
+## Version: 3.0.2
 ## X-License: MIT
 ## X-Website: https://github.com/uncle-bone/WildFPS
 ## SavedVariables: WildFPSDB, ForeverSmartGraphicsDB, StutterAlertDB
